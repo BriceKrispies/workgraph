@@ -3,6 +3,7 @@
 //! here touches the file system, a process or the clock; [`crate::service`] does.
 
 pub mod gpu;
+pub mod machine;
 pub mod problems;
 pub mod process;
 pub mod track;
@@ -32,6 +33,8 @@ pub const DEFAULT_QUEUE_MIN: u64 = 30;
 pub const DEFAULT_LOG_IDLE_MIN: u64 = 15;
 pub const DEFAULT_TREE_IDLE_MIN: u64 = 15;
 pub const DEFAULT_MIN_FREE_GB: f64 = 10.0;
+pub const DEFAULT_SAT_PCT: f64 = 95.0;
+pub const DEFAULT_SAT_MIN: u64 = 5;
 
 /// The options of one `ps` invocation, read from its matches.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,6 +63,8 @@ pub fn options(m: &ArgMatches) -> Options {
             queue_min: parsed(m, "--queue-min", DEFAULT_QUEUE_MIN),
             log_idle_min: parsed(m, "--log-idle-min", DEFAULT_LOG_IDLE_MIN),
             tree_idle_min: parsed(m, "--tree-idle-min", DEFAULT_TREE_IDLE_MIN),
+            sat_pct: parsed(m, "--sat-pct", DEFAULT_SAT_PCT),
+            sat_min: parsed(m, "--sat-min", DEFAULT_SAT_MIN),
             min_free_gb: one(m, "--min-free-gb")
                 .and_then(|text| text.parse().ok())
                 .unwrap_or(DEFAULT_MIN_FREE_GB),
@@ -111,6 +116,8 @@ pub fn options_from_json(arguments: &serde_json::Value) -> Options {
             queue_min: number("queue_min", DEFAULT_QUEUE_MIN),
             log_idle_min: number("log_idle_min", DEFAULT_LOG_IDLE_MIN),
             tree_idle_min: DEFAULT_TREE_IDLE_MIN,
+            sat_pct: DEFAULT_SAT_PCT,
+            sat_min: DEFAULT_SAT_MIN,
             min_free_gb: arguments
                 .get("min_free_gb")
                 .and_then(serde_json::Value::as_f64)

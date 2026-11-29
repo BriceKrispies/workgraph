@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use super::problems::{Problem, Thresholds, brief};
-use super::process::ProcessRow;
+use super::process::{ProcessRow, is_agent_shell, is_known_system_service};
 
 /// A process busy at this share of one core, or more, is a hog candidate.
 pub const HOG_CORE_PCT: f64 = 50.0;
@@ -150,6 +150,28 @@ pub fn machine_problems(
         .iter()
         .map(|row| (*row, row_delta(row, now, previous)))
         .collect();
+    // Windows system services (antivirus, the search indexer, children of services.exe) are never
+    // agent processes. They are not hogs, but they stay visible as top consumers, marked as system.
+    let names: BTreeMap<u32, String> = rows
+        .iter()
+        .map(|row| (row.pid, row.name.to_ascii_lowercase()))
+        .collect();
+    let system: BTreeSet<u32> = rows
+        .iter()
+        .filter(|row| {
+            is_known_system_service(&row.name)
+                || names.get(&row.parent).map(String::as_str) == Some("services.exe")
+        })
+        .map(|row| row.pid)
+        .collect();
+    // A process started, directly or not, from an agent shell is agent work, whatever its command
+    // line says about worktrees (a relative path names none).
+    let by_pid: BTreeMap<u32, &ProcessRow> = rows.iter().map(|row| (row.pid, *row)).collect();
+    let agent_owned: BTreeSet<u32> = rows
+        .iter()
+        .filter(|row| descends_from_agent(row, &by_pid))
+        .map(|row| row.pid)
+        .collect();
     let busy_total: f64 = deltas.iter().map(|(_, delta)| delta).sum();
     let machine_pct = busy_total / (dt * f64::from(cpus)) * 100.0;
 
@@ -170,7 +192,17 @@ pub fn machine_problems(
                 .iter()
                 .take(TOP_CONSUMERS)
                 .map(|(row, delta)| {
-                    format!("{} ({}) {:.0}%", row.name, row.pid, delta / dt * 100.0)
+                    let marker = if system.contains(&row.pid) {
+                        " [system]"
+                    } else {
+                        ""
+                    };
+                    format!(
+                        "{} ({}){marker} {:.0}%",
+                        row.name,
+                        row.pid,
+                        delta / dt * 100.0
+                    )
                 })
                 .collect();
             problems.push(Problem {
@@ -190,10 +222,12 @@ pub fn machine_problems(
     let mut groups: BTreeMap<String, Vec<(u32, f64)>> = BTreeMap::new();
     for (row, delta) in &deltas {
         let pct = delta / dt * 100.0;
-        if pct < HOG_CORE_PCT {
+        if pct < HOG_CORE_PCT || system.contains(&row.pid) {
             continue;
         }
-        let orphan = !agent.contains(&row.pid) && !tasked.contains(&row.pid);
+        let orphan = !agent.contains(&row.pid)
+            && !tasked.contains(&row.pid)
+            && !agent_owned.contains(&row.pid);
         if orphan || is_bare_busy_loop(&row.command) {
             let command = row.command.split_whitespace().collect::<Vec<_>>().join(" ");
             groups.entry(command).or_default().push((row.pid, pct));
@@ -219,6 +253,25 @@ pub fn machine_problems(
         });
     }
     Outcome { problems, next }
+}
+
+/// Whether the row, or any ancestor of it, is an agent shell or the Claude Code process. The walk
+/// stops at a root, at a repeated pid, or after one step per process.
+fn descends_from_agent(row: &ProcessRow, by_pid: &BTreeMap<u32, &ProcessRow>) -> bool {
+    let mut current = Some(row);
+    for _ in 0..=by_pid.len() {
+        let Some(process) = current else {
+            return false;
+        };
+        if is_agent_shell(&process.name, &process.command) {
+            return true;
+        }
+        current = by_pid
+            .get(&process.parent)
+            .copied()
+            .filter(|parent| parent.pid != process.pid);
+    }
+    false
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -403,6 +456,105 @@ mod tests {
             outcome.problems.iter().all(|p| p.kind != "cpu-hog"),
             "{:?}",
             outcome.problems
+        );
+    }
+
+    #[test]
+    fn a_system_service_busy_at_a_core_is_not_a_hog_but_a_top_consumer() {
+        // Defender runs under services.exe with no readable command line; the indexer is named
+        // directly. Both keep a core busy, and neither is an agent process.
+        let services = row(5, "services.exe", "services.exe", 0.0);
+        let defender = ProcessRow {
+            parent: 5,
+            command: String::new(),
+            ..row(50, "MsMpEng.exe", "", 0.0)
+        };
+        let indexer = row(51, "SearchIndexer.exe", "SearchIndexer.exe /Embedding", 0.0);
+        let first = [services.clone(), defender.clone(), indexer.clone()];
+        let second = [
+            services,
+            ProcessRow {
+                cpu_secs: 342.0,
+                ..defender
+            },
+            ProcessRow {
+                cpu_secs: 300.0,
+                ..indexer
+            },
+        ];
+        let outcome = second_sample(&first, &second, &none(), &none(), 1);
+        assert!(
+            outcome.problems.iter().all(|p| p.kind != "cpu-hog"),
+            "{:?}",
+            outcome.problems
+        );
+        // One core, about 100% of the machine for the ten minutes: the saturation problem names
+        // them, marked as system.
+        let saturated = outcome
+            .problems
+            .iter()
+            .find(|p| p.kind == "cpu-saturated")
+            .expect("the machine is saturated");
+        assert!(
+            saturated.message.contains("MsMpEng.exe (50) [system]"),
+            "{}",
+            saturated.message
+        );
+        assert!(
+            saturated
+                .message
+                .contains("SearchIndexer.exe (51) [system]"),
+            "{}",
+            saturated.message
+        );
+    }
+
+    #[test]
+    fn a_process_under_an_agent_shell_is_not_an_orphan_hog() {
+        // The gate probe from the Claude Code shell: its command line is relative, so no worktree
+        // names it, but its parent is the agent's bash.
+        let shell = row(
+            100,
+            "bash.exe",
+            "bash.exe -c \"source /c/Users/Brice/.claude/shell-snapshots/snapshot-bash-1.sh\"",
+            0.0,
+        );
+        let probe = |cpu: f64| ProcessRow {
+            parent: 100,
+            ..row(
+                27008,
+                "python.exe",
+                "C:\\python\\python.exe -I tools/nemora_kernels/gate.py probe out/stack/k1/pa",
+                cpu,
+            )
+        };
+        let first = [shell.clone(), probe(0.0)];
+        let second = [shell.clone(), probe(342.0)];
+        let outcome = second_sample(&first, &second, &none(), &none(), 8);
+        assert!(
+            outcome.problems.iter().all(|p| p.kind != "cpu-hog"),
+            "{:?}",
+            outcome.problems
+        );
+
+        // The same busy process with no agent above it is an orphan hog.
+        let orphan_first = [row(
+            27008,
+            "python.exe",
+            "C:\\python\\python.exe -I gate.py",
+            0.0,
+        )];
+        let orphan_second = [row(
+            27008,
+            "python.exe",
+            "C:\\python\\python.exe -I gate.py",
+            342.0,
+        )];
+        let orphan = second_sample(&orphan_first, &orphan_second, &none(), &none(), 8);
+        assert!(
+            orphan.problems.iter().any(|p| p.kind == "cpu-hog"),
+            "{:?}",
+            orphan.problems
         );
     }
 

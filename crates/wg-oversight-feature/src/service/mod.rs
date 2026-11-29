@@ -10,8 +10,12 @@ use wg_procspec::{CaptureLimits, ProcessSpec};
 use wg_types::WgError;
 
 use crate::spec::gpu::{GpuEntry, parse_entry};
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::spec::problems::{Disk, Problem, disk_problems, gpu_problems, process_problems};
-use crate::spec::process::ProcessRow;
+use crate::spec::process::{
+    Hints, ProcessRow, branch_from_head, is_system_helper, task_of_paths, worktree_of,
+};
 use crate::spec::track::{Observed, Tracks, observe, tracks_from_json, tracks_to_json};
 use crate::spec::view::{Report, document};
 use crate::spec::{Options, Thresholds};
@@ -201,26 +205,37 @@ pub struct Sample {
 pub fn sample(tracks_path: &Path, options: &Options, now: i64) -> Result<Sample, WgError> {
     let rows = sample_processes()?;
     let own_pid = std::process::id();
-    let mut tracks = load_tracks(tracks_path);
-    let observed = observe(&mut tracks, &rows, &options.roots, own_pid, now);
-    save_tracks(tracks_path, &tracks);
     let (present, entries) = read_gpu_queue(&options.gpu_queue, local_offset_secs());
+    let hints = Hints {
+        branches: branches_of(&rows, &options.roots),
+        queue: queue_tasks(&entries, &options.roots),
+    };
+    let mut tracks = load_tracks(tracks_path);
+    let observed = observe(&mut tracks, &rows, &options.roots, own_pid, now, &hints);
+    save_tracks(tracks_path, &tracks);
     let alive = |pid: u32| rows.iter().any(|row| row.pid == pid);
     let gpu = serde_json::json!({
         "queue_dir": options.gpu_queue,
         "present": present,
         "entries": entries.iter().map(|e| e.to_json(alive(e.pid), now)).collect::<Vec<_>>(),
     });
+    // Console hosts and system helpers are noise unless `--all`. They still count toward a GPU
+    // holder's process tree, so the stale check reads every observed process.
+    let visible: Vec<Observed> = observed
+        .iter()
+        .filter(|item| options.show_all || !is_system_helper(&item.row.name))
+        .cloned()
+        .collect();
     let disks = sample_disks();
     let thresholds: &Thresholds = &options.thresholds;
-    let mut problems = process_problems(&observed, thresholds);
-    problems.extend(gpu_problems(&entries, &alive, now, thresholds));
+    let mut problems = process_problems(&visible, thresholds);
+    problems.extend(gpu_problems(&entries, &alive, &observed, now, thresholds));
     problems.extend(disk_problems(&disks, thresholds));
     let document = document(&Report {
         now,
         roots: &options.roots,
         thresholds,
-        observed: &observed,
+        observed: &visible,
         gpu,
         disks: &disks,
         problems: &problems,
@@ -228,8 +243,59 @@ pub fn sample(tracks_path: &Path, options: &Options, now: i64) -> Result<Sample,
     Ok(Sample {
         document,
         problems,
-        observed,
+        observed: visible,
     })
+}
+
+/// The branch checked out in each worktree that the rows run in, read from its `.git` (a file
+/// pointing at the git directory of a linked worktree, or a directory) and that directory's `HEAD`.
+fn branches_of(rows: &[ProcessRow], roots: &[String]) -> BTreeMap<String, String> {
+    let worktrees: BTreeSet<String> = rows
+        .iter()
+        .filter_map(|row| worktree_of(&row.command, roots))
+        .collect();
+    worktrees
+        .into_iter()
+        .filter_map(|worktree| {
+            let branch = branch_of_worktree(Path::new(&worktree))?;
+            Some((worktree, branch))
+        })
+        .collect()
+}
+
+/// The branch a worktree directory has checked out, or `None` when it is detached or unreadable.
+#[must_use]
+pub fn branch_of_worktree(dir: &Path) -> Option<String> {
+    let dot_git = dir.join(".git");
+    let head = if dot_git.is_dir() {
+        dot_git.join("HEAD")
+    } else {
+        let text = std::fs::read_to_string(&dot_git).ok()?;
+        let gitdir = text
+            .lines()
+            .find_map(|line| line.strip_prefix("gitdir:"))?
+            .trim();
+        let gitdir = if Path::new(gitdir).is_absolute() {
+            PathBuf::from(gitdir)
+        } else {
+            dir.join(gitdir)
+        };
+        gitdir.join("HEAD")
+    };
+    std::fs::read_to_string(head)
+        .ok()
+        .and_then(|text| branch_from_head(&text))
+}
+
+/// The task of each GPU-lock entry's process, from its working directory or log.
+fn queue_tasks(entries: &[GpuEntry], roots: &[String]) -> BTreeMap<u32, String> {
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let task = task_of_paths(&[entry.cwd.as_str(), entry.log.as_str()], roots)?;
+            Some((entry.pid, task))
+        })
+        .collect()
 }
 
 /// The track file of an application data directory.

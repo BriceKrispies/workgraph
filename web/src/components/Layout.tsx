@@ -24,6 +24,7 @@ const NAV: NavItem[] = [
   { to: "/decisions", text: "Decisions", key: "d", icon: "decisions" },
   { to: "/graph", text: "Graph", key: "g", icon: "graph" },
   { to: "/repositories", text: "Repositories", key: "r", icon: "repo" },
+  { to: "/oversight", text: "Oversight", key: "v", icon: "runs" },
   { to: "/analytics", text: "Analytics", key: "a", icon: "analytics" },
   { to: "/automation", text: "Automation", key: "u", icon: "automation" },
   { to: "/settings", text: "Settings", key: "s", icon: "settings" },

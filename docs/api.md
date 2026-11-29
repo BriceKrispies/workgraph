@@ -13,7 +13,7 @@ curl -H "Authorization: Bearer <token>" http://127.0.0.1:8765/api/v1/ws/acme/tas
 
 | Area | Endpoints |
 | --- | --- |
-| Meta | `GET /health`, `GET /meta`, `GET /settings`, `PATCH /settings`, `GET /agents`, `GET /llm/health`, `GET /claude/status` |
+| Meta | `GET /health`, `GET /meta`, `GET /settings`, `PATCH /settings`, `GET /agents`, `GET /llm/health`, `GET /claude/status`, `GET /oversight` |
 | Workspaces | `GET/POST /workspaces`, `GET /workspaces/{ws}` |
 | Projects | `GET/POST /ws/{ws}/projects`, `GET/PATCH /ws/{ws}/projects/{ref}`, `POST /ws/{ws}/projects/{ref}/repositories`, `DELETE /ws/{ws}/projects/{ref}/repositories/{repo}` |
 | Repositories | `GET/POST /ws/{ws}/repositories`, `GET/PATCH/DELETE /ws/{ws}/repositories/{ref}`, `POST .../refresh`, `GET .../status`, `POST .../sync`, `GET .../commits`, `GET .../commits/{sha}`, `GET /ws/{ws}/worktrees` |

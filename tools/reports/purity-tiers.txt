@@ -64,6 +64,12 @@ wg-demo-feature Shell
 wg-demo-feature::spec Pure
 wg-demo-feature::service Shell
 wg-demo-feature::cli Shell
+wg-oversight-feature Shell
+wg-oversight-feature::spec Pure
+wg-oversight-feature::service Shell
+wg-oversight-feature::cli Shell
+wg-oversight-feature::http Shell
+wg-oversight-feature::mcp Shell
 wg-exec Core
 wg-exec-feature Shell
 wg-exec-feature::spec Pure

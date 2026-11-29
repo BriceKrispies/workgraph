@@ -556,3 +556,54 @@ export interface DecisionListItem extends DecisionOut {
 export interface DecisionList {
   items: DecisionListItem[];
 }
+
+/** `GET /api/v1/oversight`: the agent processes, the GPU-lock queue, the drives and the flags. */
+export interface OversightProcess {
+  pid: number;
+  parent: number;
+  name: string;
+  command: string;
+  age_secs: number;
+  cpu_secs: number;
+  cpu_delta_secs: number;
+  idle_secs: number;
+  worktree: string | null;
+  task: string | null;
+}
+
+export interface OversightGpuEntry {
+  file: string;
+  pid: number;
+  state: string;
+  alive: boolean;
+  since_unix: number | null;
+  waited_secs: number | null;
+  timeout_min: number | null;
+  cwd: string;
+  log: string;
+  log_idle_secs: number | null;
+  run: string;
+}
+
+export interface OversightProblem {
+  key: string;
+  kind: string;
+  pid: number | null;
+  message: string;
+}
+
+export interface OversightDisk {
+  drive: string;
+  total_gb: number;
+  free_gb: number;
+}
+
+export interface Oversight {
+  generated_at_unix: number;
+  roots: string[];
+  thresholds: { idle_min: number; queue_min: number; log_idle_min: number; min_free_gb: number };
+  processes: OversightProcess[];
+  gpu_lock: { queue_dir: string; present: boolean; entries: OversightGpuEntry[] };
+  disks: OversightDisk[];
+  problems: OversightProblem[];
+}

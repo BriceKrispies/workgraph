@@ -1371,6 +1371,74 @@
       }
     },
     {
+      "description": "List the agent processes on this machine with their age, CPU use and idle time, the GPU-lock queue and free disk, and the problems to look at (idle or stdin-reading processes, a stale GPU lock holder, a long GPU queue wait, low disk).",
+      "input_schema": {
+        "properties": {
+          "gpu_queue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "GPU-lock queue directory; omit for the default.",
+            "title": "Gpu Queue"
+          },
+          "idle_min": {
+            "default": 15,
+            "description": "Minutes without CPU use before an agent process is flagged idle.",
+            "title": "Idle Min",
+            "type": "integer"
+          },
+          "log_idle_min": {
+            "default": 15,
+            "description": "Minutes a GPU-lock holder's log may stay unchanged before it is flagged.",
+            "title": "Log Idle Min",
+            "type": "integer"
+          },
+          "min_free_gb": {
+            "default": 10.0,
+            "description": "Free gigabytes below which a drive is flagged.",
+            "title": "Min Free Gb",
+            "type": "number"
+          },
+          "queue_min": {
+            "default": 30,
+            "description": "Minutes a GPU-lock waiter may queue before it is flagged.",
+            "title": "Queue Min",
+            "type": "integer"
+          },
+          "roots": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Directories whose processes count as agent processes; omit for C:\\dev.",
+            "title": "Roots"
+          }
+        },
+        "title": "oversight_psArguments",
+        "type": "object"
+      },
+      "name": "oversight_ps",
+      "output_schema": {
+        "additionalProperties": true,
+        "title": "oversight_psDictOutput",
+        "type": "object"
+      }
+    },
+    {
       "description": "Get a project summary: repositories, task counts and recent tasks.",
       "input_schema": {
         "properties": {

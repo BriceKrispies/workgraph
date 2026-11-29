@@ -1,0 +1,55 @@
+{
+  "base": {},
+  "cases": [
+    {
+      "id": "base",
+      "input": {},
+      "output": {
+        "ok": {
+          "gpu_queue": null,
+          "idle_min": 15,
+          "log_idle_min": 15,
+          "min_free_gb": 10.0,
+          "queue_min": 30,
+          "roots": null
+        }
+      }
+    },
+    {
+      "id": "wrong:idle_min:string",
+      "input": {
+        "idle_min": "x"
+      },
+      "output": {
+        "errors": [
+          {
+            "input": "x",
+            "loc": [
+              "idle_min"
+            ],
+            "msg": "Input should be a valid integer, unable to parse string as an integer",
+            "type": "int_parsing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ok:idle_min:5",
+      "input": {
+        "idle_min": 5
+      },
+      "output": {
+        "ok": {
+          "gpu_queue": null,
+          "idle_min": 5,
+          "log_idle_min": 15,
+          "min_free_gb": 10.0,
+          "queue_min": 30,
+          "roots": null
+        }
+      }
+    }
+  ],
+  "kind": "mcp",
+  "tool": "oversight_ps"
+}

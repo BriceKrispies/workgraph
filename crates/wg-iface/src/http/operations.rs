@@ -1,4 +1,4 @@
-//! The 130 HTTP operations of the inventory (H001-H130), in the order the Python application
+//! The 131 HTTP operations of the inventory (H001-H131), in the order the Python application
 //! registers its routes, and the interface task that implements each group.
 //!
 //! The order matters: like Starlette, the router tries routes in registration order, so the
@@ -24,7 +24,7 @@ const fn op(id: &'static str, method: &'static str, path: &'static str, status: 
 }
 
 /// Every operation, in registration order (routers `core`, `tasks`, `decisions`, `stacks`, `ops`).
-pub const OPERATIONS: [Operation; 130] = [
+pub const OPERATIONS: [Operation; 131] = [
     op("H001", "GET", "/api/v1/health", 200),
     op("H002", "GET", "/api/v1/meta", 200),
     op("H003", "GET", "/api/v1/workspaces", 200),
@@ -297,6 +297,7 @@ pub const OPERATIONS: [Operation; 130] = [
     op("H119", "GET", "/api/v1/agents", 200),
     op("H120", "GET", "/api/v1/llm/health", 200),
     op("H121", "GET", "/api/v1/claude/status", 200),
+    op("H131", "GET", "/api/v1/oversight", 200),
     op("H122", "GET", "/api/v1/ws/{ws}/scheduler", 200),
     op("H123", "GET", "/api/v1/ws/{ws}/events", 200),
     op("H124", "GET", "/api/v1/ws/{ws}/events/stream", 200),
@@ -323,12 +324,13 @@ pub fn group_of(id: &str) -> &'static str {
         101..=116 => "IF-48",
         123 | 124 => "IF-49",
         125..=130 => "decisions",
+        131 => "oversight",
         _ => "unknown",
     }
 }
 
 /// Every group name, in order.
-pub const GROUPS: [&str; 12] = [
+pub const GROUPS: [&str; 13] = [
     "meta-settings",
     "IF-42",
     "IF-43",
@@ -341,6 +343,7 @@ pub const GROUPS: [&str; 12] = [
     "IF-48",
     "IF-49",
     "decisions",
+    "oversight",
 ];
 
 /// The operation with this method and path template.

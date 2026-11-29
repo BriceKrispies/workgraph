@@ -8,6 +8,32 @@ use serde_json::{Value, json};
 use super::gpu::GpuEntry;
 use super::track::Observed;
 
+/// Seconds since the holder's process tree last used CPU: the smallest idle time among the holder
+/// and the processes under it. `None` when the holder is not among the observed processes.
+#[must_use]
+pub fn tree_idle_secs(observed: &[Observed], pid: u32) -> Option<i64> {
+    if !observed.iter().any(|item| item.row.pid == pid) {
+        return None;
+    }
+    let mut members = BTreeSet::from([pid]);
+    loop {
+        let before = members.len();
+        for item in observed {
+            if members.contains(&item.row.parent) {
+                members.insert(item.row.pid);
+            }
+        }
+        if members.len() == before {
+            break;
+        }
+    }
+    observed
+        .iter()
+        .filter(|item| members.contains(&item.row.pid))
+        .map(|item| item.idle_secs)
+        .min()
+}
+
 /// The thresholds the flags are judged by. Each is a command-line flag.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Thresholds {
@@ -17,6 +43,8 @@ pub struct Thresholds {
     pub queue_min: u64,
     /// Minutes a GPU-lock holder's log may stay unchanged before it is flagged.
     pub log_idle_min: u64,
+    /// Minutes the holder's whole process tree may use no CPU before a quiet log is flagged.
+    pub tree_idle_min: u64,
     /// Free gigabytes below which a drive is flagged.
     pub min_free_gb: f64,
 }
@@ -97,11 +125,15 @@ pub fn process_problems(observed: &[Observed], thresholds: &Thresholds) -> Vec<P
 
 /// The flags raised by the GPU-lock queue. Only entries whose process is `alive` are judged; a
 /// queue file left behind by a dead process is stale, not a problem. `now` is on the same clock
-/// as the entries' `since_unix`.
+/// as the entries' `since_unix`. A holder's log being quiet is raised only when its process tree
+/// has also used no CPU for `tree_idle_min` minutes: a renderer that is busy but writes its output
+/// elsewhere is not stalled. A holder whose tree cannot be read is not raised. `observed` is every
+/// agent process, system helpers included, since they belong to the tree.
 #[must_use]
 pub fn gpu_problems(
     entries: &[GpuEntry],
     alive: &dyn Fn(u32) -> bool,
+    observed: &[Observed],
     now: i64,
     thresholds: &Thresholds,
 ) -> Vec<Problem> {
@@ -113,7 +145,13 @@ pub fn gpu_problems(
                     continue;
                 };
                 let quiet_secs = now - modified;
-                if quiet_secs >= i64::try_from(thresholds.log_idle_min * 60).unwrap_or(i64::MAX) {
+                let tree_idle = tree_idle_secs(observed, entry.pid);
+                let tree_quiet = tree_idle.is_some_and(|idle| {
+                    idle >= i64::try_from(thresholds.tree_idle_min * 60).unwrap_or(i64::MAX)
+                });
+                if tree_quiet
+                    && quiet_secs >= i64::try_from(thresholds.log_idle_min * 60).unwrap_or(i64::MAX)
+                {
                     out.push(Problem {
                         key: format!("gpu-log:{}", entry.pid),
                         kind: "gpu-log-stale",
@@ -187,6 +225,7 @@ mod tests {
             idle_min: 15,
             queue_min: 30,
             log_idle_min: 15,
+            tree_idle_min: 15,
             min_free_gb: 10.0,
         }
     }
@@ -222,6 +261,63 @@ mod tests {
         assert_eq!(kinds, vec![("idle", Some(2)), ("stdin-reader", Some(3))]);
     }
 
+    fn observed_with_idle(pid: u32, parent: u32, idle_secs: i64) -> Observed {
+        Observed {
+            row: ProcessRow {
+                pid,
+                parent,
+                name: String::from("x"),
+                command: String::from("x"),
+                age_secs: 0,
+                cpu_secs: 0.0,
+            },
+            worktree: None,
+            task: None,
+            cpu_delta_secs: 0.0,
+            idle_secs,
+        }
+    }
+
+    fn holder_entries(now: i64) -> Vec<GpuEntry> {
+        vec![GpuEntry {
+            file: String::from("10.txt"),
+            pid: 10,
+            state: String::from("running"),
+            since_unix: Some(now - 3_600),
+            timeout_min: Some(20),
+            cwd: String::new(),
+            log: String::new(),
+            run: String::from("nemora_render"),
+            log_mtime_unix: Some(now - 1_200),
+        }]
+    }
+
+    #[test]
+    fn quiet_log_with_a_busy_tree_is_not_flagged() {
+        let now = 100_000;
+        // The holder is idle, but its child rendered a moment ago.
+        let observed = [
+            observed_with_idle(10, 1, 3_000),
+            observed_with_idle(11, 10, 60),
+        ];
+        let alive = |_: u32| true;
+        let problems = gpu_problems(&holder_entries(now), &alive, &observed, now, &thresholds());
+        assert!(problems.is_empty());
+    }
+
+    #[test]
+    fn quiet_log_with_an_idle_tree_is_flagged() {
+        let now = 100_000;
+        let observed = [
+            observed_with_idle(10, 1, 3_000),
+            observed_with_idle(11, 10, 2_000),
+        ];
+        let alive = |_: u32| true;
+        let problems = gpu_problems(&holder_entries(now), &alive, &observed, now, &thresholds());
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].kind, "gpu-log-stale");
+    }
+
     #[test]
     fn gpu_holder_and_waiter_are_flagged_only_when_alive() {
         let entry = |pid, state: &str, since, log| GpuEntry {
@@ -242,7 +338,8 @@ mod tests {
             entry(12, "waiting", now - 4_000, None),
         ];
         let alive = |pid: u32| pid != 12;
-        let kinds: Vec<&str> = gpu_problems(&entries, &alive, now, &thresholds())
+        let observed = [observed_with_idle(10, 1, 3_000)];
+        let kinds: Vec<&str> = gpu_problems(&entries, &alive, &observed, now, &thresholds())
             .iter()
             .map(|p| p.kind)
             .collect();

@@ -30,6 +30,7 @@ pub const DEFAULT_GPU_QUEUE: &str = "C:\\dev\\gpu-lock\\queue";
 pub const DEFAULT_IDLE_MIN: u64 = 15;
 pub const DEFAULT_QUEUE_MIN: u64 = 30;
 pub const DEFAULT_LOG_IDLE_MIN: u64 = 15;
+pub const DEFAULT_TREE_IDLE_MIN: u64 = 15;
 pub const DEFAULT_MIN_FREE_GB: f64 = 10.0;
 
 /// The options of one `ps` invocation, read from its matches.
@@ -40,6 +41,8 @@ pub struct Options {
     pub thresholds: Thresholds,
     pub watch: bool,
     pub interval_secs: u64,
+    /// Show console hosts and system helpers too (`--all`).
+    pub show_all: bool,
 }
 
 /// Reads the options of `ps`. A value that does not parse falls back to its default.
@@ -56,12 +59,14 @@ pub fn options(m: &ArgMatches) -> Options {
             idle_min: parsed(m, "--idle-min", DEFAULT_IDLE_MIN),
             queue_min: parsed(m, "--queue-min", DEFAULT_QUEUE_MIN),
             log_idle_min: parsed(m, "--log-idle-min", DEFAULT_LOG_IDLE_MIN),
+            tree_idle_min: parsed(m, "--tree-idle-min", DEFAULT_TREE_IDLE_MIN),
             min_free_gb: one(m, "--min-free-gb")
                 .and_then(|text| text.parse().ok())
                 .unwrap_or(DEFAULT_MIN_FREE_GB),
         },
         watch: flag(m, "--watch"),
         interval_secs: parsed(m, "--interval", 30).max(1),
+        show_all: flag(m, "--all"),
     }
 }
 
@@ -105,6 +110,7 @@ pub fn options_from_json(arguments: &serde_json::Value) -> Options {
             idle_min: number("idle_min", DEFAULT_IDLE_MIN),
             queue_min: number("queue_min", DEFAULT_QUEUE_MIN),
             log_idle_min: number("log_idle_min", DEFAULT_LOG_IDLE_MIN),
+            tree_idle_min: DEFAULT_TREE_IDLE_MIN,
             min_free_gb: arguments
                 .get("min_free_gb")
                 .and_then(serde_json::Value::as_f64)
@@ -112,5 +118,6 @@ pub fn options_from_json(arguments: &serde_json::Value) -> Options {
         },
         watch: false,
         interval_secs: 30,
+        show_all: false,
     }
 }

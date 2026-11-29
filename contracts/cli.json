@@ -5354,6 +5354,20 @@
         },
         {
           "choices": null,
+          "default": 15,
+          "envvar": null,
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--tree-idle-min"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        },
+        {
+          "choices": null,
           "default": 10.0,
           "envvar": null,
           "is_flag": false,
@@ -5395,6 +5409,20 @@
           "required": false,
           "secondary_opts": [],
           "type": "int"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "envvar": null,
+          "is_flag": true,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--all"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "boolean"
         }
       ]
     },

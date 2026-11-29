@@ -55,6 +55,7 @@ pub fn document(report: &Report<'_>) -> Value {
             "idle_min": report.thresholds.idle_min,
             "queue_min": report.thresholds.queue_min,
             "log_idle_min": report.thresholds.log_idle_min,
+            "tree_idle_min": report.thresholds.tree_idle_min,
             "min_free_gb": report.thresholds.min_free_gb,
         },
         "processes": processes,

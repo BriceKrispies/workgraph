@@ -253,39 +253,74 @@ pub fn repo_register(
         )));
     }
     let probe = git_at!(raw);
-    if !probe
-        .is_repository()
+    // One git call reads the top, the worktree and shallow facts. A path it cannot answer for
+    // (not a checkout, or a bare repository) takes the step-by-step probe, which keeps the
+    // validation message and the git error exactly as they were.
+    let (top, is_worktree, shallow) = match probe
+        .checkout_facts()
         .map_err(|err| git_failure(err.to_string()))?
     {
-        return Err(WgError::validation(format!(
-            "{} is not a Git repository",
-            raw.display()
-        )));
-    }
-    let top = probe
-        .toplevel()
-        .map_err(|err| git_failure(err.to_string()))?;
+        Some(checkout) => (checkout.toplevel, checkout.is_worktree, checkout.is_shallow),
+        None => {
+            if !probe
+                .is_repository()
+                .map_err(|err| git_failure(err.to_string()))?
+            {
+                return Err(WgError::validation(format!(
+                    "{} is not a Git repository",
+                    raw.display()
+                )));
+            }
+            let top = probe
+                .toplevel()
+                .map_err(|err| git_failure(err.to_string()))?;
+            let git = git_at!(top);
+            let is_worktree = git
+                .is_worktree()
+                .map_err(|err| git_failure(err.to_string()))?;
+            let shallow = git
+                .is_shallow()
+                .map_err(|err| git_failure(err.to_string()))?;
+            (top, is_worktree, shallow)
+        }
+    };
     let git = git_at!(top);
+    let top_text = top.display().to_string();
+    // The remaining reads are independent git processes. Running them side by side keeps the
+    // registration's wall time near its slowest read instead of the sum of all of them.
+    let (roots, remote_defaults, worktrees) = std::thread::scope(|scope| {
+        let roots = scope.spawn(|| git.root_commits());
+        let remote_defaults = scope.spawn(|| {
+            let remotes = git.remotes()?;
+            let default_branch = git.default_branch_with_remotes(&remotes)?;
+            Ok::<_, wg_git::GitError>((remotes, default_branch))
+        });
+        let worktrees = scope.spawn(|| worktree_list(&top_text));
+        (
+            roots
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            remote_defaults
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            worktrees
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        )
+    });
+    let (remotes, default_branch) = remote_defaults.map_err(|err| git_failure(err.to_string()))?;
     let facts = GitFacts {
-        top: top.display().to_string(),
+        top: top_text,
         dir_name: top
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        root_commits: git
-            .root_commits()
-            .map_err(|err| git_failure(err.to_string()))?,
-        remotes: git.remotes().map_err(|err| git_failure(err.to_string()))?,
-        is_worktree: git
-            .is_worktree()
-            .map_err(|err| git_failure(err.to_string()))?,
-        default_branch: git
-            .default_branch()
-            .map_err(|err| git_failure(err.to_string()))?,
-        shallow: git
-            .is_shallow()
-            .map_err(|err| git_failure(err.to_string()))?,
-        worktrees: worktree_list(&top.display().to_string())?,
+        root_commits: roots.map_err(|err| git_failure(err.to_string()))?,
+        remotes,
+        is_worktree,
+        default_branch,
+        shallow,
+        worktrees: worktrees?,
     };
     let scope = app.workspace_or_default(workspace)?;
     let (allowed, managed) = boundary_roots(app, scope)?;

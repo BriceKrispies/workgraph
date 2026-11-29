@@ -21,6 +21,38 @@ pub fn resolve(path: &Path) -> PathBuf {
     }
 }
 
+/// The facts `repo register` reads from one checkout, gathered by a single git call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckoutFacts {
+    /// The top of the working tree, resolved.
+    pub toplevel: PathBuf,
+    /// Whether the checkout is a linked worktree rather than the main working tree.
+    pub is_worktree: bool,
+    /// Whether the repository is shallow.
+    pub is_shallow: bool,
+}
+
+/// Reads [`CheckoutFacts`] from the output of `git rev-parse --show-toplevel --absolute-git-dir
+/// --git-common-dir --is-shallow-repository`: one line per argument, in that order. `None` when
+/// the output does not have all four lines. A relative common directory is taken from `cwd`.
+fn parse_checkout_facts(stdout: &str, cwd: &Path) -> Option<CheckoutFacts> {
+    let mut lines = stdout.lines().map(str::trim);
+    let toplevel = lines.next()?;
+    let git_dir = lines.next()?;
+    let common = PathBuf::from(lines.next()?);
+    let shallow = lines.next()?;
+    let common = if common.is_absolute() {
+        common
+    } else {
+        cwd.join(common)
+    };
+    Some(CheckoutFacts {
+        toplevel: resolve(Path::new(toplevel)),
+        is_worktree: resolve(Path::new(git_dir)) != resolve(&common),
+        is_shallow: shallow == "true",
+    })
+}
+
 impl Git {
     /// Whether the path is a repository or a worktree of one (bare repositories included).
     ///
@@ -149,14 +181,49 @@ impl Git {
         Ok(parse_remotes(&output.stdout))
     }
 
+    /// The facts of this checkout that registration reads, in one `git rev-parse` call. `None`
+    /// when git does not answer for this path as a work tree (not a repository, or bare).
+    ///
+    /// # Errors
+    /// [`GitError::Run`] when git cannot run.
+    pub fn checkout_facts(&self) -> Result<Option<CheckoutFacts>, GitError> {
+        let output = self.run_with(
+            &[
+                "rev-parse",
+                "--show-toplevel",
+                "--absolute-git-dir",
+                "--git-common-dir",
+                "--is-shallow-repository",
+            ],
+            RunOptions::UNCHECKED,
+        )?;
+        if output.returncode != 0 {
+            return Ok(None);
+        }
+        Ok(parse_checkout_facts(&output.stdout, &self.path))
+    }
+
     /// The default branch, as `WorkingTreeGit.default_branch` picks it (see
     /// `wg_gitcore::choose_default_branch` for the order).
     ///
     /// # Errors
     /// [`GitError::Run`] when git cannot run.
     pub fn default_branch(&self) -> Result<Option<String>, GitError> {
+        let remotes = self.remotes()?;
+        self.default_branch_with_remotes(&remotes)
+    }
+
+    /// [`Git::default_branch`] for a caller that has already read the remotes (`remotes` as
+    /// [`Git::remotes`] returns them), so git is not asked for them again.
+    ///
+    /// # Errors
+    /// [`GitError::Run`] when git cannot run.
+    pub fn default_branch_with_remotes(
+        &self,
+        remotes: &[(String, String)],
+    ) -> Result<Option<String>, GitError> {
         let mut remote_heads = Vec::new();
-        for (remote, _) in self.remotes()? {
+        for (remote, _) in remotes {
             let reference = format!("refs/remotes/{remote}/HEAD");
             let output = self.run_with(
                 &["symbolic-ref", "--quiet", reference.as_str()],
@@ -168,12 +235,31 @@ impl Git {
                 String::new()
             });
         }
-        let configured = self.run_with(
-            &["config", "--get", "init.defaultBranch"],
-            RunOptions::UNCHECKED,
-        )?;
-        let branches = self.local_branches()?;
-        let current = self.current_branch()?;
+        // The three reads below do not depend on each other: run them side by side.
+        let (configured, branches, current) = std::thread::scope(|scope| {
+            let configured = scope.spawn(|| {
+                self.run_with(
+                    &["config", "--get", "init.defaultBranch"],
+                    RunOptions::UNCHECKED,
+                )
+            });
+            let branches = scope.spawn(|| self.local_branches());
+            let current = scope.spawn(|| self.current_branch());
+            (
+                configured
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+                branches
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+                current
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            )
+        });
+        let configured = configured?;
+        let branches = branches?;
+        let current = current?;
         Ok(choose_default_branch(
             &remote_heads,
             configured.stdout.trim(),
@@ -337,5 +423,35 @@ impl Git {
         )?;
         let status = parse_status_porcelain_v2(&output.stdout);
         Ok(status.staged.is_empty() && status.unstaged.is_empty() && status.untracked.is_empty())
+    }
+}
+
+#[cfg(test)]
+mod checkout_facts_tests {
+    use super::*;
+
+    #[test]
+    fn a_main_checkout_is_not_a_worktree() {
+        // git prints the common directory relative to the checkout it ran in.
+        let cwd = Path::new("/repo");
+        let facts = parse_checkout_facts("/repo\n/repo/.git\n.git\nfalse\n", cwd).unwrap();
+        assert!(!facts.is_worktree);
+        assert!(!facts.is_shallow);
+        assert_eq!(facts.toplevel, resolve(Path::new("/repo")));
+    }
+
+    #[test]
+    fn a_linked_worktree_and_a_shallow_repository_are_read() {
+        let cwd = Path::new("/definitely/not/a/real/checkout");
+        let facts =
+            parse_checkout_facts("/wt\n/main/.git/worktrees/wt\n/main/.git\ntrue\n", cwd).unwrap();
+        assert!(facts.is_worktree);
+        assert!(facts.is_shallow);
+    }
+
+    #[test]
+    fn an_incomplete_answer_is_no_answer() {
+        let cwd = Path::new("/x");
+        assert_eq!(parse_checkout_facts("/repo\n/repo/.git\n", cwd), None);
     }
 }

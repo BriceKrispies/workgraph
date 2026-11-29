@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::process::{ProcessRow, select_agent_rows, task_of, worktree_of};
+use super::process::{Hints, ProcessRow, select_agent_rows, tasks_by_pid, worktree_of};
 
 /// What was remembered about one process at its previous sample.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,8 +45,10 @@ pub fn observe(
     roots: &[String],
     own_pid: u32,
     now: i64,
+    hints: &Hints,
 ) -> Vec<Observed> {
     let selected = select_agent_rows(rows, roots, own_pid);
+    let tasks = tasks_by_pid(rows, roots, hints);
     let mut next = Tracks::new();
     let mut out = Vec::with_capacity(selected.len());
     for row in selected {
@@ -66,7 +68,7 @@ pub fn observe(
             }
         };
         let worktree = worktree_of(&row.command, roots);
-        let task = worktree.as_deref().and_then(task_of);
+        let task = tasks.get(&row.pid).cloned();
         next.insert(
             row.pid,
             Track {
@@ -139,6 +141,11 @@ pub fn tracks_from_json(value: &Value) -> Tracks {
 mod tests {
     use super::*;
 
+    const NO_HINTS: Hints = Hints {
+        branches: std::collections::BTreeMap::new(),
+        queue: std::collections::BTreeMap::new(),
+    };
+
     fn row(pid: u32, age: u64, cpu: f64) -> ProcessRow {
         ProcessRow {
             pid,
@@ -154,12 +161,33 @@ mod tests {
     fn idle_time_accumulates_until_cpu_moves() {
         let roots = [String::from("C:/dev")];
         let mut tracks = Tracks::new();
-        let first = observe(&mut tracks, &[row(7, 100, 5.0)], &roots, 99, 1_000);
+        let first = observe(
+            &mut tracks,
+            &[row(7, 100, 5.0)],
+            &roots,
+            99,
+            1_000,
+            &NO_HINTS,
+        );
         assert_eq!(first[0].idle_secs, 0);
         assert_eq!(first[0].cpu_delta_secs, 0.0);
-        let still = observe(&mut tracks, &[row(7, 400, 5.0)], &roots, 99, 1_300);
+        let still = observe(
+            &mut tracks,
+            &[row(7, 400, 5.0)],
+            &roots,
+            99,
+            1_300,
+            &NO_HINTS,
+        );
         assert_eq!(still[0].idle_secs, 300);
-        let busy = observe(&mut tracks, &[row(7, 430, 6.5)], &roots, 99, 1_330);
+        let busy = observe(
+            &mut tracks,
+            &[row(7, 430, 6.5)],
+            &roots,
+            99,
+            1_330,
+            &NO_HINTS,
+        );
         assert_eq!(busy[0].idle_secs, 0);
         assert!((busy[0].cpu_delta_secs - 1.5).abs() < 1e-9);
         assert_eq!(busy[0].task.as_deref(), Some("WG-5891"));
@@ -169,8 +197,22 @@ mod tests {
     fn a_reused_pid_starts_over() {
         let roots = [String::from("C:/dev")];
         let mut tracks = Tracks::new();
-        observe(&mut tracks, &[row(7, 100, 5.0)], &roots, 99, 1_000);
-        let reused = observe(&mut tracks, &[row(7, 10, 0.5)], &roots, 99, 2_000);
+        observe(
+            &mut tracks,
+            &[row(7, 100, 5.0)],
+            &roots,
+            99,
+            1_000,
+            &NO_HINTS,
+        );
+        let reused = observe(
+            &mut tracks,
+            &[row(7, 10, 0.5)],
+            &roots,
+            99,
+            2_000,
+            &NO_HINTS,
+        );
         assert_eq!(reused[0].idle_secs, 0);
         assert_eq!(reused[0].cpu_delta_secs, 0.0);
     }
@@ -185,8 +227,16 @@ mod tests {
             &roots,
             99,
             1_000,
+            &NO_HINTS,
         );
-        observe(&mut tracks, &[row(8, 200, 1.0)], &roots, 99, 1_100);
+        observe(
+            &mut tracks,
+            &[row(8, 200, 1.0)],
+            &roots,
+            99,
+            1_100,
+            &NO_HINTS,
+        );
         assert_eq!(tracks.keys().copied().collect::<Vec<_>>(), vec![8]);
         let back = tracks_from_json(&tracks_to_json(&tracks));
         assert_eq!(back, tracks);

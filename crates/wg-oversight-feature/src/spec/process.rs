@@ -108,16 +108,132 @@ pub fn worktree_of(command: &str, roots: &[String]) -> Option<String> {
     None
 }
 
-/// The task a worktree belongs to, when its directory is named `workgraph-wt-<n>`: `WG-<n>`.
-/// Other names carry no task, since their key prefix is not known here.
+/// The task number in a name: the longest run of at least three digits (the last one on a tie),
+/// as `WG-<n>`. A shorter run such as the `10` of `r10` is not a task number.
+#[must_use]
+pub fn task_number(name: &str) -> Option<String> {
+    let bytes = name.as_bytes();
+    let mut best: Option<&str> = None;
+    let mut at = 0;
+    while at < bytes.len() {
+        if !bytes[at].is_ascii_digit() {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < bytes.len() && bytes[at].is_ascii_digit() {
+            at += 1;
+        }
+        let run = &name[start..at];
+        if run.len() >= 3 && best.is_none_or(|kept| run.len() >= kept.len()) {
+            best = Some(run);
+        }
+    }
+    best.map(|digits| format!("WG-{digits}"))
+}
+
+/// The task a worktree belongs to, from its directory name: `workgraph-wt-<n>` gives `WG-<n>`,
+/// and any other name gives the task number it contains (`nyn-r10-5882` gives `WG-5882`).
 #[must_use]
 pub fn task_of(worktree: &str) -> Option<String> {
     let segment = worktree.rsplit('/').next()?;
-    let digits = segment.strip_prefix("workgraph-wt-")?;
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
+    if let Some(digits) = segment.strip_prefix("workgraph-wt-")
+        && !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Some(format!("WG-{digits}"));
     }
-    Some(format!("WG-{digits}"))
+    task_number(segment)
+}
+
+/// The branch a `HEAD` file names, when it is on a branch: `ref: refs/heads/<name>`.
+#[must_use]
+pub fn branch_from_head(text: &str) -> Option<String> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("ref: refs/heads/"))
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+}
+
+/// The task of a GPU-lock entry, from its working directory or else its log path.
+#[must_use]
+pub fn task_of_paths(paths: &[&str], roots: &[String]) -> Option<String> {
+    paths.iter().find_map(|path| {
+        // A bare directory has no trailing separator, which `worktree_of` needs to find its segment.
+        let worktree = worktree_of(&format!("{path}/"), roots)?;
+        task_of(&worktree)
+    })
+}
+
+/// What attribution can read besides a command line.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Hints {
+    /// The worktree (as [`worktree_of`] gives it) to the branch checked out in it.
+    pub branches: BTreeMap<String, String>,
+    /// The pid of a GPU-lock entry to the task its working directory or log belongs to.
+    pub queue: BTreeMap<u32, String>,
+}
+
+/// The task of every row that has one. A process takes the task of its own GPU-lock entry, else
+/// of its worktree (by directory name, then by branch name), else the task of its nearest ancestor
+/// that has one, so a `cmd` started under a `gpu-run` inherits that run's task.
+#[must_use]
+pub fn tasks_by_pid(rows: &[ProcessRow], roots: &[String], hints: &Hints) -> BTreeMap<u32, String> {
+    let parents: BTreeMap<u32, u32> = rows.iter().map(|row| (row.pid, row.parent)).collect();
+    let direct: BTreeMap<u32, String> = rows
+        .iter()
+        .filter_map(|row| {
+            let task = hints.queue.get(&row.pid).cloned().or_else(|| {
+                let worktree = worktree_of(&row.command, roots)?;
+                task_of(&worktree).or_else(|| {
+                    hints
+                        .branches
+                        .get(&worktree)
+                        .and_then(|branch| task_number(branch))
+                })
+            })?;
+            Some((row.pid, task))
+        })
+        .collect();
+    let mut out = BTreeMap::new();
+    for row in rows {
+        let mut cursor = row.pid;
+        for _ in 0..=rows.len() {
+            if let Some(task) = direct.get(&cursor) {
+                out.insert(row.pid, task.clone());
+                break;
+            }
+            match parents.get(&cursor) {
+                Some(&parent) if parent != 0 && parent != cursor => cursor = parent,
+                _ => break,
+            }
+        }
+    }
+    out
+}
+
+/// Windows system helpers and console hosts: rows that are noise in a process table. They are
+/// hidden by default and shown with `--all`.
+const SYSTEM_HELPERS: [&str; 12] = [
+    "conhost.exe",
+    "rundll32.exe",
+    "dllhost.exe",
+    "sihost.exe",
+    "taskhostw.exe",
+    "runtimebroker.exe",
+    "wmiprvse.exe",
+    "backgroundtaskhost.exe",
+    "ctfmon.exe",
+    "searchprotocolhost.exe",
+    "fontdrvhost.exe",
+    "svchost.exe",
+];
+
+/// Whether a process is a console host or a system helper.
+#[must_use]
+pub fn is_system_helper(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    SYSTEM_HELPERS.contains(&lower.as_str())
 }
 
 /// Commands that read standard input, with how many file operands they take before they stop
@@ -320,5 +436,78 @@ mod tests {
         );
         assert_eq!(task_of("C:/dev/nyn-verify-checkout"), None);
         assert_eq!(worktree_of("notepad", &roots), None);
+    }
+
+    #[test]
+    fn a_task_number_comes_from_the_directory_name() {
+        assert_eq!(task_of("C:/dev/nyn-r10-5882").as_deref(), Some("WG-5882"));
+        assert_eq!(task_of("C:/dev/nyn-k-5858o").as_deref(), Some("WG-5858"));
+        assert_eq!(task_of("C:/dev/nyn-r10"), None);
+        assert_eq!(task_number("nyn-verify-checkout"), None);
+    }
+
+    #[test]
+    fn a_task_number_comes_from_the_branch_name() {
+        assert_eq!(
+            task_number("wg-5894-ps-attribution").as_deref(),
+            Some("WG-5894")
+        );
+        assert_eq!(
+            branch_from_head("ref: refs/heads/wg-5894-ps-attribution\n").as_deref(),
+            Some("wg-5894-ps-attribution")
+        );
+        assert_eq!(branch_from_head("0123abcd\n"), None);
+    }
+
+    #[test]
+    fn a_process_inherits_the_task_of_its_ancestor() {
+        let roots = vec![String::from("C:\\dev")];
+        let rows = vec![
+            // The GPU-lock holder: its queue entry names the task through its working directory.
+            row(30, 1, "pwsh -File C:\\dev\\gpu-lock\\gpu-run.ps1"),
+            // A render under the holder has no task in its own command line.
+            row(31, 30, "cmd /c nemora_render --frames 3"),
+            row(32, 31, "nemora_render.exe --out C:\\tmp\\frames"),
+            // An unrelated process with no task anywhere up its chain.
+            row(40, 1, "cmd /c cargo test"),
+        ];
+        let hints = Hints {
+            branches: BTreeMap::new(),
+            queue: BTreeMap::from([(30, String::from("WG-5882"))]),
+        };
+        let tasks = tasks_by_pid(&rows, &roots, &hints);
+        assert_eq!(tasks.get(&31).map(String::as_str), Some("WG-5882"));
+        assert_eq!(tasks.get(&32).map(String::as_str), Some("WG-5882"));
+        assert_eq!(tasks.get(&40), None);
+    }
+
+    #[test]
+    fn a_worktree_branch_and_a_queue_path_give_a_task() {
+        let roots = vec![String::from("C:\\dev")];
+        let rows = vec![
+            row(50, 1, "bash -c cd C:/dev/nyn-scratch && make"),
+            row(51, 1, "bash -c cd C:/dev/nyn-scratch && make"),
+        ];
+        let hints = Hints {
+            branches: BTreeMap::from([(
+                String::from("C:/dev/nyn-scratch"),
+                String::from("wg-5858-k"),
+            )]),
+            queue: BTreeMap::new(),
+        };
+        let tasks = tasks_by_pid(&rows, &roots, &hints);
+        assert_eq!(tasks.get(&50).map(String::as_str), Some("WG-5858"));
+        assert_eq!(
+            task_of_paths(&["C:\\dev\\nyn-r10-5882", "C:\\tmp\\a.log"], &roots).as_deref(),
+            Some("WG-5882")
+        );
+        assert_eq!(task_of_paths(&["C:\\tmp\\a.log"], &roots), None);
+    }
+
+    #[test]
+    fn console_hosts_and_system_helpers_are_recognised() {
+        assert!(is_system_helper("conhost.exe"));
+        assert!(is_system_helper("RUNDLL32.EXE"));
+        assert!(!is_system_helper("nemora_render.exe"));
     }
 }

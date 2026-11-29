@@ -128,3 +128,41 @@ pub fn options_from_json(arguments: &serde_json::Value) -> Options {
         show_all: false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The command's arguments come from `contracts/cli.json`, so a threshold flag missing from the
+    /// contract is refused by the parser. Parsing each one and reading it back catches that.
+    #[test]
+    fn every_threshold_flag_is_in_the_contract_and_read_back() {
+        let m = command()
+            .try_get_matches_from([
+                "ps",
+                "--idle-min",
+                "3",
+                "--queue-min",
+                "4",
+                "--log-idle-min",
+                "5",
+                "--tree-idle-min",
+                "6",
+                "--min-free-gb",
+                "7.5",
+                "--sat-pct",
+                "90",
+                "--sat-min",
+                "2",
+            ])
+            .expect("every threshold flag is in contracts/cli.json");
+        let options = options(&m);
+        assert_eq!(options.thresholds.idle_min, 3);
+        assert_eq!(options.thresholds.queue_min, 4);
+        assert_eq!(options.thresholds.log_idle_min, 5);
+        assert_eq!(options.thresholds.tree_idle_min, 6);
+        assert!((options.thresholds.min_free_gb - 7.5).abs() < f64::EPSILON);
+        assert!((options.thresholds.sat_pct - 90.0).abs() < f64::EPSILON);
+        assert_eq!(options.thresholds.sat_min, 2);
+    }
+}

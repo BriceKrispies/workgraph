@@ -151,6 +151,10 @@ git -C $W rebase origin/main          # only if origin/main moved since step 2
 git -C $W push origin HEAD:main
 ```
 
+- **Never push before the gate has passed on the exact commit you push.** Push only after step 5
+  has finished green on that tip. A run still in progress does not count, a gate run on an earlier
+  tip does not count, and a budget overrun (`check.py` reports "test budget ... exceeded") is a
+  failure, not a pass. Pushing a tip first and checking the gate afterwards is not allowed.
 - If the push is rejected because `origin/main` moved, fetch, rebase, rerun the gate and push again.
 - Never use `--force`.
 - If the rebase conflicts in a way you cannot resolve with confidence, push the branch

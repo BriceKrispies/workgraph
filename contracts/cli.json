@@ -5368,6 +5368,34 @@
         },
         {
           "choices": null,
+          "default": 95.0,
+          "envvar": null,
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--sat-pct"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "float"
+        },
+        {
+          "choices": null,
+          "default": 5,
+          "envvar": null,
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--sat-min"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        },
+        {
+          "choices": null,
           "default": 10.0,
           "envvar": null,
           "is_flag": false,

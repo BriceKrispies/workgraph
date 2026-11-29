@@ -44,7 +44,9 @@ dimensions and typed filters.
 `classification_get`, `classification_request`, `analytics_query`, `analytics_report`, `analytics_subagents`, `analytics_agent_time`, `analytics_bottlenecks`,
 `automation_list`, `automation_trigger`, `stack_get`, `stack_list`, `stack_history`, `experiment_list`,
 `experiment_get`, `experiment_report`, `experiment_predict`, `task_contract_check`, `task_request_decision`,
-`decision_list`, `task_decisions`.
+`decision_list`, `task_decisions`, `oversight_ps`.
+
+`oversight_ps(idle_min, queue_min, log_idle_min, min_free_gb, roots, gpu_queue)` is the sample of `workgraph ps` (see [Oversight](cli.md#oversight-ps)): the agent processes with their idle time, the GPU-lock queue, the free disk and the problems flagged. It needs `workspace:read`.
 
 `task_request_decision(task, question, options)` asks the user a question the task waits on; `options` is a list of
 `{id?, label, detail?, recommended?}` (empty means a free-text answer) and the recommended option should be marked.

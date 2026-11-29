@@ -5134,6 +5134,24 @@
         "summary": "Read Notification"
       }
     },
+    "/api/v1/oversight": {
+      "get": {
+        "operationId": "oversight_api_v1_oversight_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Oversight Api V1 Oversight Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Oversight"
+      }
+    },
     "/api/v1/settings": {
       "get": {
         "operationId": "settings_api_v1_settings_get",

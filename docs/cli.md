@@ -40,6 +40,7 @@ busy resource), `4` not found, `5` permission denied, `6` provider unavailable, 
 | `automation` | `list`, `create`, `update`, `show`, `enable`, `disable`, `trigger`, `preview`, `runs`, `notifications`, `catalog`, `process` |
 | `claude` | `install [--mcp]`, `uninstall`, `status`, `replay`, `bind`, `unbind`, `sessions`, `mcp-config`, `hook` |
 | `config` | `show`, `path`, `validate`, `migrate`, `set` |
+| `ps` | `[--watch] [--interval SECS] [--root DIR]... [--gpu-queue DIR] [--idle-min N] [--queue-min N] [--log-idle-min N] [--min-free-gb G]` (see [Oversight](#oversight-ps)) |
 | `ui` | `open [PAGE]`: open a page of the web UI in the default browser, starting `workgraph serve` if nothing answers (see [below](#ui-open)); `screenshot [PAGE]`: capture a page of the running web UI to a PNG (see [below](#ui-screenshots)) |
 | `backup`, `restore` | consistent online backup zip; verified restore with safety copy and forward migration |
 | `export`, `import` | `export workspace FILE.jsonl`, `export analytics`; `import FILE.jsonl` |
@@ -314,3 +315,24 @@ overrides this), then `--settle` seconds. The server address comes from the conf
 The graph page reads its filters from the URL: `project`, `repo`, `open=1` (hide accepted and cancelled
 tasks), `linked=1` (only tasks with a dependency, parent or relation edge) and `relations=0`. Tasks with no
 dependency or parent edge are laid out in a grid below the dependency layers.
+
+## Oversight (`ps`)
+
+`workgraph ps` lists the agent processes on this machine: the processes whose command line names a path under a `--root` (default `C:\dev`), and everything they started. Each row has its PID, age, CPU seconds, the CPU seconds used since the previous sample (`DELTA_S`), the idle time (seconds since the process last used CPU), the worktree it runs in, the task that worktree belongs to (a directory named `workgraph-wt-<n>` gives `WG-<n>`) and its command line. The oversight process itself and its own helpers are never listed.
+
+The sample also reads the GPU-lock queue (`--gpu-queue`, default `C:\dev\gpu-lock\queue`, one `key=value` file per caller written by `gpu-run.ps1`) and the free space of each fixed drive.
+
+Problems flagged, each with a threshold flag:
+
+| Kind | Raised when | Flag |
+| --- | --- | --- |
+| `idle` | an agent process has used no CPU for `--idle-min` minutes (default 15) | `--idle-min` |
+| `stdin-reader` | a command such as `cat > /dev/null` or `grep foo` reads standard input with no file or pipe to read (a heuristic on the command line) | none |
+| `gpu-log-stale` | a GPU-lock holder's log has not grown for `--log-idle-min` minutes (default 15) | `--log-idle-min` |
+| `gpu-waiting` | a GPU-lock waiter has queued for `--queue-min` minutes (default 30) | `--queue-min` |
+| `low-disk` | a drive has less than `--min-free-gb` gigabytes free (default 10) | `--min-free-gb` |
+
+A GPU queue file whose process has gone is shown as `alive=false` and is not flagged. Idle time is kept in `oversight-tracks.json` in the data directory, so repeated calls measure it across calls; the first call sees every process as just active.
+
+`--watch` samples every `--interval` seconds (default 30) and prints one line per problem it has not reported before in that run, and nothing else. With `--json` each new problem is one JSON object per line. The same sample is served by the `oversight_ps` MCP tool and by `GET /api/v1/oversight`, and the web UI shows it on the Oversight page.
+

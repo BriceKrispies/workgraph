@@ -2402,6 +2402,7 @@ dependencies = [
  "wg-mcp",
  "wg-model",
  "wg-net",
+ "wg-oversight-feature",
  "wg-proc",
  "wg-registry-feature",
  "wg-render",
@@ -2796,6 +2797,7 @@ dependencies = [
  "wg-iface",
  "wg-json",
  "wg-model",
+ "wg-oversight-feature",
  "wg-registry",
  "wg-registry-feature",
  "wg-runtime",
@@ -2840,6 +2842,21 @@ dependencies = [
  "rpds",
  "serde_json",
  "wg-model",
+ "wg-types",
+]
+
+[[package]]
+name = "wg-oversight-feature"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "serde_json",
+ "time",
+ "wg-iface",
+ "wg-json",
+ "wg-proc",
+ "wg-procspec",
+ "wg-runtime",
  "wg-types",
 ]
 

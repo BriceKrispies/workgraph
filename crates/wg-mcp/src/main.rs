@@ -17,6 +17,7 @@ static FEATURES: &[&wg_runtime::Feature] = &[
     &wg_registry_feature::FEATURE,
     &wg_automation_feature::FEATURE,
     &wg_git_feature::FEATURE,
+    &wg_oversight_feature::FEATURE,
     &wg_exec_feature::FEATURE,
     &wg_stacks_feature::FEATURE,
 ];

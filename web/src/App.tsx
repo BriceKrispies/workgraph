@@ -7,6 +7,7 @@ import { GraphPage } from "./pages/Graph";
 import { DecisionsPage } from "./pages/Decisions";
 import { RepositoriesPage, RepositoryDetailPage } from "./pages/Repositories";
 import { ExecutionPage } from "./pages/Execution";
+import { OversightPage } from "./pages/Oversight";
 import { StackDetailPage, StacksPage } from "./pages/Stacks";
 import { AnalyticsPage } from "./pages/Analytics";
 import { AutomationPage } from "./pages/Automation";
@@ -27,6 +28,7 @@ export function App() {
         <Route path="/stacks" element={<StacksPage />} />
         <Route path="/stacks/:ref" element={<StackDetailPage />} />
         <Route path="/execution" element={<ExecutionPage />} />
+        <Route path="/oversight" element={<OversightPage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/automation" element={<AutomationPage />} />
         <Route path="/settings" element={<SettingsPage />} />

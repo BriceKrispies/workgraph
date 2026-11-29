@@ -174,6 +174,47 @@ pub struct Hints {
     pub queue: BTreeMap<u32, String>,
 }
 
+/// Whether a process is an agent: the Claude Code process itself, or a shell it started (its
+/// command line runs from a Claude Code shell snapshot).
+#[must_use]
+pub fn is_agent_shell(name: &str, command: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    if name == "claude.exe" || name == "claude" {
+        return true;
+    }
+    let text = command.replace('\\', "/").to_ascii_lowercase();
+    text.contains(".claude/shell-snapshots/") || text.contains("$__claude")
+}
+
+/// The directories a shell command changes into, from each `cd <dir>` in it. Quotes and the
+/// shell's separators are dropped first, so `cd "C:/dev/x" && make` yields `C:/dev/x`.
+#[must_use]
+pub fn cd_targets(command: &str) -> Vec<String> {
+    let cleaned: String = command
+        .chars()
+        .map(|c| match c {
+            '"' | '\'' | ';' | '&' | '|' | '(' | ')' => ' ',
+            other => other,
+        })
+        .collect();
+    let words: Vec<&str> = cleaned.split_whitespace().collect();
+    words
+        .windows(2)
+        .filter(|pair| pair[0] == "cd")
+        .map(|pair| pair[1].replace('\\', "/"))
+        .collect()
+}
+
+/// The task an agent shell works on, from the directories it changes into.
+fn agent_shell_task(row: &ProcessRow, roots: &[String]) -> Option<String> {
+    if !is_agent_shell(&row.name, &row.command) {
+        return None;
+    }
+    cd_targets(&row.command)
+        .iter()
+        .find_map(|dir| task_of_paths(&[dir.as_str()], roots))
+}
+
 /// The task of every row that has one. A process takes the task of its own GPU-lock entry, else
 /// of its worktree (by directory name, then by branch name), else the task of its nearest ancestor
 /// that has one, so a `cmd` started under a `gpu-run` inherits that run's task.
@@ -184,13 +225,15 @@ pub fn tasks_by_pid(rows: &[ProcessRow], roots: &[String], hints: &Hints) -> BTr
         .iter()
         .filter_map(|row| {
             let task = hints.queue.get(&row.pid).cloned().or_else(|| {
-                let worktree = worktree_of(&row.command, roots)?;
-                task_of(&worktree).or_else(|| {
-                    hints
-                        .branches
-                        .get(&worktree)
-                        .and_then(|branch| task_number(branch))
-                })
+                let from_worktree = worktree_of(&row.command, roots).and_then(|worktree| {
+                    task_of(&worktree).or_else(|| {
+                        hints
+                            .branches
+                            .get(&worktree)
+                            .and_then(|branch| task_number(branch))
+                    })
+                });
+                from_worktree.or_else(|| agent_shell_task(row, roots))
             })?;
             Some((row.pid, task))
         })
@@ -234,6 +277,25 @@ const SYSTEM_HELPERS: [&str; 12] = [
 pub fn is_system_helper(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     SYSTEM_HELPERS.contains(&lower.as_str())
+}
+
+/// Windows system services that do their work in the background, such as antivirus scanning and
+/// the search indexer. They are never agent processes, whatever their command line says.
+const SYSTEM_SERVICES: [&str; 7] = [
+    "msmpeng.exe",
+    "nissrv.exe",
+    "mpcmdrun.exe",
+    "searchindexer.exe",
+    "tiworker.exe",
+    "trustedinstaller.exe",
+    "services.exe",
+];
+
+/// Whether a process is a known Windows system service, by its image name.
+#[must_use]
+pub fn is_known_system_service(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    SYSTEM_SERVICES.contains(&lower.as_str())
 }
 
 /// Commands that read standard input, with how many file operands they take before they stop
@@ -509,5 +571,54 @@ mod tests {
         assert!(is_system_helper("conhost.exe"));
         assert!(is_system_helper("RUNDLL32.EXE"));
         assert!(!is_system_helper("nemora_render.exe"));
+    }
+
+    #[test]
+    fn agent_shells_are_recognised_by_their_snapshot_or_name() {
+        assert!(is_agent_shell(
+            "bash.exe",
+            "bash.exe -c \"source /c/Users/Brice/.claude/shell-snapshots/snapshot-bash-1.sh\""
+        ));
+        assert!(is_agent_shell("bash.exe", "bash -c eval \"$__claude_x\""));
+        assert!(is_agent_shell("claude.exe", "claude.exe"));
+        assert!(!is_agent_shell(
+            "python.exe",
+            "C:\\python\\python.exe -I gate.py"
+        ));
+    }
+
+    #[test]
+    fn a_shell_cd_target_gives_the_task_of_its_children() {
+        assert_eq!(
+            cd_targets("bash.exe -c \"cd C:/dev/nyn-k-stack5858 && make\""),
+            vec![String::from("C:/dev/nyn-k-stack5858")]
+        );
+        // A relative command line carries no worktree; the agent shell's `cd` supplies it.
+        let roots = vec![String::from("C:\\dev")];
+        let rows = [
+            ProcessRow {
+                pid: 100,
+                parent: 1,
+                name: String::from("bash.exe"),
+                command: String::from(
+                    "bash.exe -c \"cd C:/dev/nyn-k-stack5858 && source /c/Users/Brice/.claude/shell-snapshots/s.sh\"",
+                ),
+                age_secs: 500,
+                cpu_secs: 0.0,
+            },
+            ProcessRow {
+                pid: 27008,
+                parent: 100,
+                name: String::from("python.exe"),
+                command: String::from(
+                    "C:\\python\\python.exe -I tools/nemora_kernels/gate.py probe out/stack/k1/pa",
+                ),
+                age_secs: 400,
+                cpu_secs: 0.0,
+            },
+        ];
+        let tasks = tasks_by_pid(&rows, &roots, &Hints::default());
+        assert_eq!(tasks.get(&27008).map(String::as_str), Some("WG-5858"));
+        assert_eq!(tasks.get(&100).map(String::as_str), Some("WG-5858"));
     }
 }

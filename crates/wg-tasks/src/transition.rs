@@ -173,6 +173,7 @@ pub fn transition(
     } else {
         dependency_gate_in(tasks, stacks, task, target, change.reason, statuses)?
     };
+    let requested = target;
     let target = gated.target;
     let metadata = if gated.blocked_by_dependencies {
         with_entry(
@@ -201,7 +202,15 @@ pub fn transition(
     if change.delivered {
         check_delivered_close(current, target)?;
     } else if !direct {
-        check_task_transition(current, target, change.privileged, change.tracker)?;
+        // A ready request whose dependencies are open is parked as blocked. The lifecycle check
+        // judges the requested status, so a proposed task admitted with open dependencies lands
+        // blocked in one step instead of being refused as proposed -> blocked.
+        let checked = if gated.blocked_by_dependencies {
+            requested
+        } else {
+            target
+        };
+        check_task_transition(current, checked, change.privileged, change.tracker)?;
     }
 
     let next = moved(task, metadata, current, target, stamp.at);

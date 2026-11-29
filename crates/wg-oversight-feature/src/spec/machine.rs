@@ -1,0 +1,416 @@
+//! Machine-wide CPU: whether the whole machine stays saturated, and the processes that keep a core
+//! busy with no task and no agent above them (busy loops, orphans). Pure: the caller supplies the
+//! clock, the core count and the previous sample, and keeps the new sample.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Value, json};
+
+use super::problems::{Problem, Thresholds, brief};
+use super::process::ProcessRow;
+
+/// A process busy at this share of one core, or more, is a hog candidate.
+pub const HOG_CORE_PCT: f64 = 50.0;
+
+/// How many of the top consumers a saturation problem names.
+const TOP_CONSUMERS: usize = 5;
+
+/// A pid reused by another process has a different start time; more than this apart is a new
+/// process.
+const START_TOLERANCE_SECS: i64 = 5;
+
+/// The processes at one sample, and the machine's saturation streak. Kept between samples.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Machine {
+    /// When the sample was taken, as seconds since the epoch.
+    pub at_unix: i64,
+    /// When the current run of saturated samples began, if the machine is saturated now.
+    pub saturated_since_unix: Option<i64>,
+    /// Every process at the sample: pid to (start, CPU seconds so far).
+    pub procs: BTreeMap<u32, (i64, f64)>,
+}
+
+impl Machine {
+    /// The sample as the JSON the watch keeps between runs.
+    #[must_use]
+    pub fn to_json(&self) -> Value {
+        json!({
+            "at": self.at_unix,
+            "saturated_since": self.saturated_since_unix,
+            "procs": self.procs.iter().map(|(pid, (start, cpu))| {
+                json!({ "pid": pid, "start": start, "cpu": cpu })
+            }).collect::<Vec<_>>(),
+        })
+    }
+
+    /// The sample read back from [`Machine::to_json`]. `None` when the document is not one.
+    #[must_use]
+    pub fn from_json(value: &Value) -> Option<Machine> {
+        let procs = value
+            .get("procs")?
+            .as_array()?
+            .iter()
+            .filter_map(|item| {
+                let pid = u32::try_from(item.get("pid")?.as_u64()?).ok()?;
+                Some((
+                    pid,
+                    (item.get("start")?.as_i64()?, item.get("cpu")?.as_f64()?),
+                ))
+            })
+            .collect();
+        Some(Machine {
+            at_unix: value.get("at")?.as_i64()?,
+            saturated_since_unix: value.get("saturated_since").and_then(Value::as_i64),
+            procs,
+        })
+    }
+}
+
+/// The problems of one sample, and the sample to keep for the next.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outcome {
+    pub problems: Vec<Problem>,
+    pub next: Machine,
+}
+
+/// Whether a command line is a busy loop with nothing in it: `while(true)`, `for(;;)` and the
+/// like, with the whitespace removed first.
+#[must_use]
+pub fn is_bare_busy_loop(command: &str) -> bool {
+    let squeezed: String = command
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    [
+        "while($true)",
+        "while(true)",
+        "for(;;)",
+        "whiletrue;do",
+        "while:;do",
+    ]
+    .iter()
+    .any(|pattern| squeezed.contains(pattern))
+}
+
+/// The CPU seconds a process used since the previous sample. A process that was not there
+/// before counts all its CPU when it started after the previous sample, and none otherwise.
+fn row_delta(row: &ProcessRow, now: i64, previous: &Machine) -> f64 {
+    let start = now - i64::try_from(row.age_secs).unwrap_or(i64::MAX);
+    match previous.procs.get(&row.pid) {
+        Some((prev_start, prev_cpu)) if (prev_start - start).abs() <= START_TOLERANCE_SECS => {
+            (row.cpu_secs - prev_cpu).max(0.0)
+        }
+        _ if start >= previous.at_unix => row.cpu_secs,
+        _ => 0.0,
+    }
+}
+
+/// The machine's CPU and the processes busy with no owner, judged against `previous`. `agent` is
+/// the pids of the agent processes (their trees included) and `tasked` the pids a task owns; a
+/// busy process in neither, or any busy bare loop, is a hog. The idle process (pid 0) is not
+/// work and is left out of every sum. With no `previous` sample, nothing is judged yet.
+#[must_use]
+pub fn machine_problems(
+    rows: &[ProcessRow],
+    agent: &BTreeSet<u32>,
+    tasked: &BTreeSet<u32>,
+    previous: Option<&Machine>,
+    now: i64,
+    cpus: u32,
+    thresholds: &Thresholds,
+) -> Outcome {
+    let rows: Vec<&ProcessRow> = rows.iter().filter(|row| row.pid != 0).collect();
+    let mut next = Machine {
+        at_unix: now,
+        saturated_since_unix: None,
+        procs: rows
+            .iter()
+            .map(|row| {
+                let start = now - i64::try_from(row.age_secs).unwrap_or(i64::MAX);
+                (row.pid, (start, row.cpu_secs))
+            })
+            .collect(),
+    };
+    let Some(previous) = previous else {
+        return Outcome {
+            problems: Vec::new(),
+            next,
+        };
+    };
+    let elapsed = now - previous.at_unix;
+    if elapsed <= 0 || cpus == 0 {
+        return Outcome {
+            problems: Vec::new(),
+            next,
+        };
+    }
+    let dt = i64_to_f64(elapsed);
+    let deltas: Vec<(&ProcessRow, f64)> = rows
+        .iter()
+        .map(|row| (*row, row_delta(row, now, previous)))
+        .collect();
+    let busy_total: f64 = deltas.iter().map(|(_, delta)| delta).sum();
+    let machine_pct = busy_total / (dt * f64::from(cpus)) * 100.0;
+
+    let mut problems = Vec::new();
+    if machine_pct >= thresholds.sat_pct {
+        next.saturated_since_unix = Some(previous.saturated_since_unix.unwrap_or(previous.at_unix));
+    }
+    if let Some(since) = next.saturated_since_unix {
+        let streak = now - since;
+        if streak >= i64::try_from(thresholds.sat_min * 60).unwrap_or(i64::MAX) {
+            let mut top: Vec<(&ProcessRow, f64)> = deltas
+                .iter()
+                .filter(|(_, delta)| *delta > 0.0)
+                .map(|(row, delta)| (*row, *delta))
+                .collect();
+            top.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let consumers: Vec<String> = top
+                .iter()
+                .take(TOP_CONSUMERS)
+                .map(|(row, delta)| {
+                    format!("{} ({}) {:.0}%", row.name, row.pid, delta / dt * 100.0)
+                })
+                .collect();
+            problems.push(Problem {
+                key: String::from("cpu-saturated"),
+                kind: "cpu-saturated",
+                pid: None,
+                message: format!(
+                    "machine CPU at or above {:.0}% for {} min; top consumers: {}",
+                    thresholds.sat_pct,
+                    streak / 60,
+                    consumers.join("; ")
+                ),
+            });
+        }
+    }
+
+    let mut groups: BTreeMap<String, Vec<(u32, f64)>> = BTreeMap::new();
+    for (row, delta) in &deltas {
+        let pct = delta / dt * 100.0;
+        if pct < HOG_CORE_PCT {
+            continue;
+        }
+        let orphan = !agent.contains(&row.pid) && !tasked.contains(&row.pid);
+        if orphan || is_bare_busy_loop(&row.command) {
+            let command = row.command.split_whitespace().collect::<Vec<_>>().join(" ");
+            groups.entry(command).or_default().push((row.pid, pct));
+        }
+    }
+    for (command, members) in groups {
+        let count = members.len();
+        let average = members.iter().map(|(_, pct)| pct).sum::<f64>() / usize_to_f64(count);
+        let pids: Vec<String> = members
+            .iter()
+            .take(TOP_CONSUMERS)
+            .map(|(pid, _)| pid.to_string())
+            .collect();
+        problems.push(Problem {
+            key: format!("cpu-hog:{command}"),
+            kind: "cpu-hog",
+            pid: members.first().map(|(pid, _)| *pid),
+            message: format!(
+                "{count} process(es) busy at {average:.0}% of a core each, owned by no task or agent (pids {}) ({})",
+                pids.join(", "),
+                brief(&command)
+            ),
+        });
+    }
+    Outcome { problems, next }
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn i64_to_f64(value: i64) -> f64 {
+    value as f64
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn usize_to_f64(value: usize) -> f64 {
+    value as f64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn thresholds() -> Thresholds {
+        Thresholds {
+            idle_min: 15,
+            queue_min: 30,
+            log_idle_min: 15,
+            tree_idle_min: 15,
+            min_free_gb: 10.0,
+            sat_pct: 95.0,
+            sat_min: 5,
+        }
+    }
+
+    /// A process that started long before the samples and has used `cpu` seconds so far.
+    fn row(pid: u32, name: &str, command: &str, cpu: f64) -> ProcessRow {
+        ProcessRow {
+            pid,
+            parent: 1,
+            name: name.to_owned(),
+            command: command.to_owned(),
+            age_secs: 10_000,
+            cpu_secs: cpu,
+        }
+    }
+
+    fn none() -> BTreeSet<u32> {
+        BTreeSet::new()
+    }
+
+    /// Two samples ten minutes apart. The first returns no problems; the second judges the gap.
+    fn second_sample(
+        first: &[ProcessRow],
+        second: &[ProcessRow],
+        agent: &BTreeSet<u32>,
+        tasked: &BTreeSet<u32>,
+        cpus: u32,
+    ) -> Outcome {
+        let first_outcome = machine_problems(first, agent, tasked, None, 0, cpus, &thresholds());
+        assert!(first_outcome.problems.is_empty());
+        // The processes are the same ones ten minutes older.
+        let aged: Vec<ProcessRow> = second
+            .iter()
+            .map(|r| ProcessRow {
+                age_secs: r.age_secs + 600,
+                ..r.clone()
+            })
+            .collect();
+        machine_problems(
+            &aged,
+            agent,
+            tasked,
+            Some(&first_outcome.next),
+            600,
+            cpus,
+            &thresholds(),
+        )
+    }
+
+    #[test]
+    fn a_saturated_machine_is_flagged_once_the_streak_is_long_enough() {
+        // Two cores. Each of two processes uses all of the ten minutes: 100% of the machine.
+        let first = [
+            row(20, "a.exe", "a.exe", 0.0),
+            row(21, "b.exe", "b.exe", 0.0),
+        ];
+        let second = [
+            row(20, "a.exe", "a.exe", 600.0),
+            row(21, "b.exe", "b.exe", 600.0),
+        ];
+        let outcome = second_sample(&first, &second, &none(), &none(), 2);
+        let saturated: Vec<&Problem> = outcome
+            .problems
+            .iter()
+            .filter(|p| p.kind == "cpu-saturated")
+            .collect();
+        assert_eq!(saturated.len(), 1);
+        assert!(
+            saturated[0].message.contains("a.exe (20)"),
+            "{}",
+            saturated[0].message
+        );
+        assert_eq!(outcome.next.saturated_since_unix, Some(0));
+    }
+
+    #[test]
+    fn a_short_or_unsaturated_run_is_not_flagged() {
+        // Only 25% of the machine: the saturation rule stays quiet.
+        let first = [row(20, "a.exe", "a.exe", 0.0)];
+        let second = [row(20, "a.exe", "a.exe", 300.0)];
+        let outcome = second_sample(&first, &second, &none(), &none(), 2);
+        assert!(outcome.problems.iter().all(|p| p.kind != "cpu-saturated"));
+        assert_eq!(outcome.next.saturated_since_unix, None);
+
+        // One core, saturated from 300 s to 500 s: a 200 s streak, under sat_min minutes.
+        let at_300 = machine_problems(&first, &none(), &none(), None, 300, 1, &thresholds()).next;
+        let mut busy = row(20, "a.exe", "a.exe", 200.0);
+        busy.age_secs = 10_200;
+        let short = machine_problems(
+            &[busy],
+            &none(),
+            &none(),
+            Some(&at_300),
+            500,
+            1,
+            &thresholds(),
+        );
+        assert!(short.problems.iter().all(|p| p.kind != "cpu-saturated"));
+        assert_eq!(short.next.saturated_since_unix, Some(300));
+    }
+
+    #[test]
+    fn the_idle_process_is_not_counted_as_work() {
+        // Windows' idle process accrues CPU time while the machine is idle; it must not saturate it.
+        let first = [
+            row(0, "System Idle Process", "", 0.0),
+            row(20, "a.exe", "a.exe", 0.0),
+        ];
+        let second = [
+            row(0, "System Idle Process", "", 100_000.0),
+            row(20, "a.exe", "a.exe", 10.0),
+        ];
+        let outcome = second_sample(&first, &second, &none(), &none(), 2);
+        assert!(outcome.problems.is_empty(), "{:?}", outcome.problems);
+    }
+
+    #[test]
+    fn identical_orphaned_busy_loops_are_one_hog_problem() {
+        let command = "pwsh.exe -Command while($true){}";
+        let first = [
+            row(30, "pwsh.exe", command, 0.0),
+            row(31, "pwsh.exe", command, 0.0),
+            row(32, "pwsh.exe", command, 0.0),
+        ];
+        let second = [
+            row(30, "pwsh.exe", command, 600.0),
+            row(31, "pwsh.exe", command, 600.0),
+            row(32, "pwsh.exe", command, 600.0),
+        ];
+        let outcome = second_sample(&first, &second, &none(), &none(), 8);
+        let hogs: Vec<&Problem> = outcome
+            .problems
+            .iter()
+            .filter(|p| p.kind == "cpu-hog")
+            .collect();
+        assert_eq!(hogs.len(), 1, "{:?}", outcome.problems);
+        assert!(
+            hogs[0].message.starts_with("3 process(es)"),
+            "{}",
+            hogs[0].message
+        );
+    }
+
+    #[test]
+    fn a_busy_process_owned_by_a_task_or_an_agent_is_not_a_hog() {
+        let first = [
+            row(40, "cargo.exe", "cargo test", 0.0),
+            row(41, "rustc.exe", "rustc x", 0.0),
+        ];
+        let second = [
+            row(40, "cargo.exe", "cargo test", 600.0),
+            row(41, "rustc.exe", "rustc x", 600.0),
+        ];
+        let agent = BTreeSet::from([40]);
+        let tasked = BTreeSet::from([41]);
+        let outcome = second_sample(&first, &second, &agent, &tasked, 8);
+        assert!(
+            outcome.problems.iter().all(|p| p.kind != "cpu-hog"),
+            "{:?}",
+            outcome.problems
+        );
+    }
+
+    #[test]
+    fn a_machine_sample_round_trips_through_json() {
+        let first = [row(20, "a.exe", "a.exe", 5.0)];
+        let outcome = machine_problems(&first, &none(), &none(), None, 100, 4, &thresholds());
+        let back = Machine::from_json(&outcome.next.to_json());
+        assert_eq!(back, Some(outcome.next));
+    }
+}

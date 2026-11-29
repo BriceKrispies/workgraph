@@ -40,7 +40,7 @@ busy resource), `4` not found, `5` permission denied, `6` provider unavailable, 
 | `automation` | `list`, `create`, `update`, `show`, `enable`, `disable`, `trigger`, `preview`, `runs`, `notifications`, `catalog`, `process` |
 | `claude` | `install [--mcp]`, `uninstall`, `status`, `replay`, `bind`, `unbind`, `sessions`, `mcp-config`, `hook` |
 | `config` | `show`, `path`, `validate`, `migrate`, `set` |
-| `ps` | `[--watch] [--interval SECS] [--root DIR]... [--gpu-queue DIR] [--idle-min N] [--queue-min N] [--log-idle-min N] [--tree-idle-min N] [--min-free-gb G] [--all]` (see [Oversight](#oversight-ps)) |
+| `ps` | `[--watch] [--interval SECS] [--root DIR]... [--gpu-queue DIR] [--idle-min N] [--queue-min N] [--log-idle-min N] [--tree-idle-min N] [--min-free-gb G] [--sat-pct P] [--sat-min N] [--all]` (see [Oversight](#oversight-ps)) |
 | `ui` | `open [PAGE]`: open a page of the web UI in the default browser, starting `workgraph serve` if nothing answers (see [below](#ui-open)); `screenshot [PAGE]`: capture a page of the running web UI to a PNG (see [below](#ui-screenshots)) |
 | `backup`, `restore` | consistent online backup zip; verified restore with safety copy and forward migration |
 | `export`, `import` | `export workspace FILE.jsonl`, `export analytics`; `import FILE.jsonl` |
@@ -328,13 +328,15 @@ Problems flagged, each with a threshold flag:
 
 | Kind | Raised when | Flag |
 | --- | --- | --- |
-| `idle` | an agent process has used no CPU for `--idle-min` minutes (default 15) | `--idle-min` |
+| `idle` | an agent process and its whole process tree (descendants included) have used no CPU for `--idle-min` minutes (default 15). A wrapper shell whose child is busy is not flagged, and a stuck tree is reported once, at its topmost agent process | `--idle-min` |
 | `stdin-reader` | a command such as `cat > /dev/null` or `grep foo` reads standard input with no file or pipe to read (a heuristic on the command line) | none |
 | `gpu-log-stale` | a GPU-lock holder's log has not grown for `--log-idle-min` minutes (default 15) and the holder's whole process tree has used no CPU for `--tree-idle-min` minutes (default 15); a holder whose tree is not among the observed processes is not flagged | `--log-idle-min`, `--tree-idle-min` |
 | `gpu-waiting` | a GPU-lock waiter has queued for `--queue-min` minutes (default 30) | `--queue-min` |
 | `low-disk` | a drive has less than `--min-free-gb` gigabytes free (default 10) | `--min-free-gb` |
+| `cpu-saturated` | the whole machine's CPU has stayed at or above `--sat-pct` percent (default 95) for `--sat-min` minutes (default 5); the message names the top consumers by CPU used since the previous sample | `--sat-pct`, `--sat-min` |
+| `cpu-hog` | a process busy at 50% of a core or more since the previous sample is owned by no task and no agent process, or its command line is a bare busy loop (`while($true)`, `for(;;)`, `while true; do`). Identical command lines are one problem with a count | none |
 
-A GPU queue file whose process has gone is shown as `alive=false` and is not flagged. Idle time is kept in `oversight-tracks.json` in the data directory, so repeated calls measure it across calls; the first call sees every process as just active.
+A GPU queue file whose process has gone is shown as `alive=false` and is not flagged. Idle time is kept in `oversight-tracks.json` in the data directory, so repeated calls measure it across calls; the first call sees every process as just active. The machine-wide CPU and the per-process CPU of every process are kept in `oversight-tracks.machine.json` beside it, so `cpu-saturated` and `cpu-hog` are judged from the second call on. The idle process is not counted as work.
 
 `--watch` samples every `--interval` seconds (default 30) and prints one line per problem it has not reported before in that run, and nothing else. With `--json` each new problem is one JSON object per line. The same sample is served by the `oversight_ps` MCP tool and by `GET /api/v1/oversight`, and the web UI shows it on the Oversight page.
 

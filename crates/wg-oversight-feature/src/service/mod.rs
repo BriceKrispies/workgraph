@@ -12,9 +12,10 @@ use wg_types::WgError;
 use crate::spec::gpu::{GpuEntry, parse_entry};
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::spec::machine::{Machine, machine_problems};
 use crate::spec::problems::{Disk, Problem, disk_problems, gpu_problems, process_problems};
 use crate::spec::process::{
-    Hints, ProcessRow, branch_from_head, is_system_helper, task_of_paths, worktree_of,
+    Hints, ProcessRow, branch_from_head, is_system_helper, task_of_paths, tasks_by_pid, worktree_of,
 };
 use crate::spec::track::{Observed, Tracks, observe, tracks_from_json, tracks_to_json};
 use crate::spec::view::{Report, document};
@@ -213,6 +214,22 @@ pub fn sample(tracks_path: &Path, options: &Options, now: i64) -> Result<Sample,
     let mut tracks = load_tracks(tracks_path);
     let observed = observe(&mut tracks, &rows, &options.roots, own_pid, now, &hints);
     save_tracks(tracks_path, &tracks);
+    let machine_path = tracks_path.with_extension("machine.json");
+    let agent: BTreeSet<u32> = observed.iter().map(|item| item.row.pid).collect();
+    let tasked: BTreeSet<u32> = tasks_by_pid(&rows, &options.roots, &hints)
+        .into_keys()
+        .collect();
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let machine = machine_problems(
+        &rows,
+        &agent,
+        &tasked,
+        load_machine(&machine_path).as_ref(),
+        now,
+        u32::try_from(cpus).unwrap_or(u32::MAX),
+        &options.thresholds,
+    );
+    save_machine(&machine_path, &machine.next);
     let alive = |pid: u32| rows.iter().any(|row| row.pid == pid);
     let gpu = serde_json::json!({
         "queue_dir": options.gpu_queue,
@@ -228,8 +245,9 @@ pub fn sample(tracks_path: &Path, options: &Options, now: i64) -> Result<Sample,
         .collect();
     let disks = sample_disks();
     let thresholds: &Thresholds = &options.thresholds;
-    let mut problems = process_problems(&visible, thresholds);
+    let mut problems = process_problems(&visible, &observed, thresholds);
     problems.extend(gpu_problems(&entries, &alive, &observed, now, thresholds));
+    problems.extend(machine.problems);
     problems.extend(disk_problems(&disks, thresholds));
     let document = document(&Report {
         now,
@@ -310,6 +328,19 @@ fn load_tracks(path: &Path) -> Tracks {
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .map(|value| tracks_from_json(&value))
         .unwrap_or_default()
+}
+
+/// The machine sample the previous run kept beside the tracks, if there is one.
+fn load_machine(path: &Path) -> Option<Machine> {
+    let text = std::fs::read_to_string(path).ok()?;
+    Machine::from_json(&serde_json::from_str::<Value>(&text).ok()?)
+}
+
+fn save_machine(path: &Path, machine: &Machine) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, machine.to_json().to_string());
 }
 
 fn save_tracks(path: &Path, tracks: &Tracks) {

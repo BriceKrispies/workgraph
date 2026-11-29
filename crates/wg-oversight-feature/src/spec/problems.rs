@@ -47,6 +47,10 @@ pub struct Thresholds {
     pub tree_idle_min: u64,
     /// Free gigabytes below which a drive is flagged.
     pub min_free_gb: f64,
+    /// Percent of the whole machine's CPU at or above which it counts as saturated.
+    pub sat_pct: f64,
+    /// Minutes the machine may stay saturated before it is flagged.
+    pub sat_min: u64,
 }
 
 /// One fixed drive: its letter and its space.
@@ -80,7 +84,7 @@ impl Problem {
 }
 
 /// A command line cut to a readable length for a problem message.
-fn brief(command: &str) -> String {
+pub(super) fn brief(command: &str) -> String {
     const LIMIT: usize = 120;
     if command.chars().count() <= LIMIT {
         return command.to_owned();
@@ -89,21 +93,37 @@ fn brief(command: &str) -> String {
     format!("{head}...")
 }
 
-/// The flags raised by agent processes: idle for `idle_min` minutes, and a command that reads
-/// standard input with none.
+/// The flags raised by agent processes: a process tree idle for `idle_min` minutes, and a command
+/// that reads standard input with none. A process is judged by its whole tree, so a wrapper shell
+/// waiting on a busy child is not idle. A stuck tree is reported once, at its topmost process, not
+/// once per process in it. `shown` is the processes to report on; `observed` is every agent
+/// process, system helpers included, since they belong to the tree.
 #[must_use]
-pub fn process_problems(observed: &[Observed], thresholds: &Thresholds) -> Vec<Problem> {
+pub fn process_problems(
+    shown: &[Observed],
+    observed: &[Observed],
+    thresholds: &Thresholds,
+) -> Vec<Problem> {
     let mut out = Vec::new();
-    for item in observed {
+    let threshold = i64::try_from(thresholds.idle_min * 60).unwrap_or(i64::MAX);
+    for item in shown {
         let pid = item.row.pid;
-        if item.idle_secs >= i64::try_from(thresholds.idle_min * 60).unwrap_or(i64::MAX) {
+        let tree_idle = tree_idle_secs(observed, pid).unwrap_or(item.idle_secs);
+        // A parent whose tree is idle too is the top of this tree and reports it.
+        let parent_tree_idle = observed
+            .iter()
+            .any(|other| other.row.pid == item.row.parent)
+            .then(|| tree_idle_secs(observed, item.row.parent))
+            .flatten();
+        let under_idle_parent = parent_tree_idle.is_some_and(|idle| idle >= threshold);
+        if tree_idle >= threshold && !under_idle_parent {
             out.push(Problem {
                 key: format!("idle:{pid}"),
                 kind: "idle",
                 pid: Some(pid),
                 message: format!(
-                    "no CPU use for {} min ({})",
-                    item.idle_secs / 60,
+                    "no CPU use in its process tree for {} min ({})",
+                    tree_idle / 60,
                     brief(&item.row.command)
                 ),
             });
@@ -227,6 +247,8 @@ mod tests {
             log_idle_min: 15,
             tree_idle_min: 15,
             min_free_gb: 10.0,
+            sat_pct: 95.0,
+            sat_min: 5,
         }
     }
 
@@ -254,7 +276,7 @@ mod tests {
             observed(2, 15 * 60, "cargo test"),
             observed(3, 0, "cat > /dev/null"),
         ];
-        let kinds: Vec<(&str, Option<u32>)> = process_problems(&items, &thresholds())
+        let kinds: Vec<(&str, Option<u32>)> = process_problems(&items, &items, &thresholds())
             .iter()
             .map(|p| (p.kind, p.pid))
             .collect();
@@ -276,6 +298,37 @@ mod tests {
             cpu_delta_secs: 0.0,
             idle_secs,
         }
+    }
+
+    fn named_observed(pid: u32, parent: u32, name: &str, idle_secs: i64) -> Observed {
+        let mut item = observed_with_idle(pid, parent, idle_secs);
+        item.row.name = name.to_owned();
+        item
+    }
+
+    #[test]
+    fn wrapper_shell_over_a_busy_tree_is_not_flagged() {
+        // A bash wrapper and its pwsh child: the wrapper uses no CPU while the child works.
+        let observed = [
+            named_observed(10, 1, "bash.exe", 3_000),
+            named_observed(11, 10, "pwsh.exe", 3_000),
+            named_observed(12, 11, "nemora_render.exe", 60),
+        ];
+        let problems = process_problems(&observed, &observed, &thresholds());
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
+    fn stuck_tree_is_reported_once_at_its_topmost_process() {
+        let observed = [
+            named_observed(10, 1, "bash.exe", 3_000),
+            named_observed(11, 10, "cmd.exe", 2_000),
+            named_observed(12, 11, "timeout.exe", 2_500),
+        ];
+        let problems = process_problems(&observed, &observed, &thresholds());
+        let pids: Vec<Option<u32>> = problems.iter().map(|p| p.pid).collect();
+        assert_eq!(pids, vec![Some(10)]);
+        assert_eq!(problems[0].kind, "idle");
     }
 
     fn holder_entries(now: i64) -> Vec<GpuEntry> {

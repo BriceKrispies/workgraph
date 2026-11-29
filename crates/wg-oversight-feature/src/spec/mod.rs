@@ -1,0 +1,116 @@
+//! The pure parts of `oversight` (`workgraph ps`): process rows and the agent selection, the
+//! stdin-reader rule, CPU tracking, the GPU-lock queue, the problem flags, and the report. Nothing
+//! here touches the file system, a process or the clock; [`crate::service`] does.
+
+pub mod gpu;
+pub mod problems;
+pub mod process;
+pub mod track;
+pub mod view;
+
+use clap::ArgMatches;
+use wg_iface::cli::args::{flag, many, one};
+use wg_iface::cli::tree::snapshot_command;
+
+pub use problems::Thresholds;
+
+/// The `ps` command, from the snapshot so help and parameters match `contracts/cli.json`.
+#[must_use]
+pub fn command() -> clap::Command {
+    snapshot_command("ps")
+}
+
+/// The roots agent processes are recognised by when `--root` is not given.
+pub const DEFAULT_ROOT: &str = "C:\\dev";
+
+/// The GPU-lock queue directory when `--gpu-queue` is not given.
+pub const DEFAULT_GPU_QUEUE: &str = "C:\\dev\\gpu-lock\\queue";
+
+/// The threshold defaults, as the snapshot states them.
+pub const DEFAULT_IDLE_MIN: u64 = 15;
+pub const DEFAULT_QUEUE_MIN: u64 = 30;
+pub const DEFAULT_LOG_IDLE_MIN: u64 = 15;
+pub const DEFAULT_MIN_FREE_GB: f64 = 10.0;
+
+/// The options of one `ps` invocation, read from its matches.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    pub roots: Vec<String>,
+    pub gpu_queue: String,
+    pub thresholds: Thresholds,
+    pub watch: bool,
+    pub interval_secs: u64,
+}
+
+/// Reads the options of `ps`. A value that does not parse falls back to its default.
+#[must_use]
+pub fn options(m: &ArgMatches) -> Options {
+    let mut roots = many(m, "--root");
+    if roots.is_empty() {
+        roots.push(String::from(DEFAULT_ROOT));
+    }
+    Options {
+        roots,
+        gpu_queue: one(m, "--gpu-queue").unwrap_or_else(|| String::from(DEFAULT_GPU_QUEUE)),
+        thresholds: Thresholds {
+            idle_min: parsed(m, "--idle-min", DEFAULT_IDLE_MIN),
+            queue_min: parsed(m, "--queue-min", DEFAULT_QUEUE_MIN),
+            log_idle_min: parsed(m, "--log-idle-min", DEFAULT_LOG_IDLE_MIN),
+            min_free_gb: one(m, "--min-free-gb")
+                .and_then(|text| text.parse().ok())
+                .unwrap_or(DEFAULT_MIN_FREE_GB),
+        },
+        watch: flag(m, "--watch"),
+        interval_secs: parsed(m, "--interval", 30).max(1),
+    }
+}
+
+fn parsed<T: std::str::FromStr>(m: &ArgMatches, id: &str, default: T) -> T {
+    one(m, id)
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(default)
+}
+
+/// The options of an MCP call or an HTTP request, read from its JSON arguments. Missing values take
+/// the same defaults as the command.
+#[must_use]
+pub fn options_from_json(arguments: &serde_json::Value) -> Options {
+    let number = |key: &str, default: u64| {
+        arguments
+            .get(key)
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(default)
+    };
+    let mut roots: Vec<String> = arguments
+        .get("roots")
+        .and_then(serde_json::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    if roots.is_empty() {
+        roots.push(String::from(DEFAULT_ROOT));
+    }
+    Options {
+        roots,
+        gpu_queue: arguments
+            .get("gpu_queue")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(DEFAULT_GPU_QUEUE)
+            .to_owned(),
+        thresholds: Thresholds {
+            idle_min: number("idle_min", DEFAULT_IDLE_MIN),
+            queue_min: number("queue_min", DEFAULT_QUEUE_MIN),
+            log_idle_min: number("log_idle_min", DEFAULT_LOG_IDLE_MIN),
+            min_free_gb: arguments
+                .get("min_free_gb")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(DEFAULT_MIN_FREE_GB),
+        },
+        watch: false,
+        interval_secs: 30,
+    }
+}

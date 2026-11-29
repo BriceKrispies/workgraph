@@ -1,0 +1,299 @@
+//! The problem flags: which observations need a look, the thresholds they are judged by, and the
+//! de-duplication `--watch` uses so a problem is reported once. Pure.
+
+use std::collections::BTreeSet;
+
+use serde_json::{Value, json};
+
+use super::gpu::GpuEntry;
+use super::track::Observed;
+
+/// The thresholds the flags are judged by. Each is a command-line flag.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thresholds {
+    /// Minutes without CPU use before an agent process is idle.
+    pub idle_min: u64,
+    /// Minutes a GPU-lock waiter may queue before it is flagged.
+    pub queue_min: u64,
+    /// Minutes a GPU-lock holder's log may stay unchanged before it is flagged.
+    pub log_idle_min: u64,
+    /// Free gigabytes below which a drive is flagged.
+    pub min_free_gb: f64,
+}
+
+/// One fixed drive: its letter and its space.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Disk {
+    pub drive: String,
+    pub total_gb: f64,
+    pub free_gb: f64,
+}
+
+/// A flagged observation. `key` identifies it across samples.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Problem {
+    pub key: String,
+    pub kind: &'static str,
+    pub pid: Option<u32>,
+    pub message: String,
+}
+
+impl Problem {
+    /// The problem as a JSON object.
+    #[must_use]
+    pub fn to_json(&self) -> Value {
+        json!({
+            "key": self.key,
+            "kind": self.kind,
+            "pid": self.pid,
+            "message": self.message,
+        })
+    }
+}
+
+/// A command line cut to a readable length for a problem message.
+fn brief(command: &str) -> String {
+    const LIMIT: usize = 120;
+    if command.chars().count() <= LIMIT {
+        return command.to_owned();
+    }
+    let head: String = command.chars().take(LIMIT).collect();
+    format!("{head}...")
+}
+
+/// The flags raised by agent processes: idle for `idle_min` minutes, and a command that reads
+/// standard input with none.
+#[must_use]
+pub fn process_problems(observed: &[Observed], thresholds: &Thresholds) -> Vec<Problem> {
+    let mut out = Vec::new();
+    for item in observed {
+        let pid = item.row.pid;
+        if item.idle_secs >= i64::try_from(thresholds.idle_min * 60).unwrap_or(i64::MAX) {
+            out.push(Problem {
+                key: format!("idle:{pid}"),
+                kind: "idle",
+                pid: Some(pid),
+                message: format!(
+                    "no CPU use for {} min ({})",
+                    item.idle_secs / 60,
+                    brief(&item.row.command)
+                ),
+            });
+        }
+        if super::process::reads_stdin_without_input(&item.row.command) {
+            out.push(Problem {
+                key: format!("stdin:{pid}"),
+                kind: "stdin-reader",
+                pid: Some(pid),
+                message: format!(
+                    "reads stdin with no input given ({})",
+                    brief(&item.row.command)
+                ),
+            });
+        }
+    }
+    out
+}
+
+/// The flags raised by the GPU-lock queue. Only entries whose process is `alive` are judged; a
+/// queue file left behind by a dead process is stale, not a problem. `now` is on the same clock
+/// as the entries' `since_unix`.
+#[must_use]
+pub fn gpu_problems(
+    entries: &[GpuEntry],
+    alive: &dyn Fn(u32) -> bool,
+    now: i64,
+    thresholds: &Thresholds,
+) -> Vec<Problem> {
+    let mut out = Vec::new();
+    for entry in entries.iter().filter(|entry| alive(entry.pid)) {
+        match entry.state.as_str() {
+            "running" => {
+                let Some(modified) = entry.log_mtime_unix else {
+                    continue;
+                };
+                let quiet_secs = now - modified;
+                if quiet_secs >= i64::try_from(thresholds.log_idle_min * 60).unwrap_or(i64::MAX) {
+                    out.push(Problem {
+                        key: format!("gpu-log:{}", entry.pid),
+                        kind: "gpu-log-stale",
+                        pid: Some(entry.pid),
+                        message: format!(
+                            "holds the GPU lock; its log has not grown for {} min ({})",
+                            quiet_secs / 60,
+                            brief(&entry.run)
+                        ),
+                    });
+                }
+            }
+            "waiting" => {
+                let Some(since) = entry.since_unix else {
+                    continue;
+                };
+                let queued_secs = now - since;
+                if queued_secs >= i64::try_from(thresholds.queue_min * 60).unwrap_or(i64::MAX) {
+                    out.push(Problem {
+                        key: format!("gpu-wait:{}", entry.pid),
+                        kind: "gpu-waiting",
+                        pid: Some(entry.pid),
+                        message: format!(
+                            "queued for the GPU lock for {} min ({})",
+                            queued_secs / 60,
+                            brief(&entry.run)
+                        ),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The drives under `min_free_gb`.
+#[must_use]
+pub fn disk_problems(disks: &[Disk], thresholds: &Thresholds) -> Vec<Problem> {
+    disks
+        .iter()
+        .filter(|disk| disk.free_gb < thresholds.min_free_gb)
+        .map(|disk| Problem {
+            key: format!("disk:{}", disk.drive),
+            kind: "low-disk",
+            pid: None,
+            message: format!(
+                "{} has {:.1} GB free, below {:.1} GB",
+                disk.drive, disk.free_gb, thresholds.min_free_gb
+            ),
+        })
+        .collect()
+}
+
+/// The problems not yet in `seen`, which they are added to. A watch keeps one `seen` set for its
+/// whole run, so a problem is reported once.
+pub fn new_problems(seen: &mut BTreeSet<String>, problems: Vec<Problem>) -> Vec<Problem> {
+    problems
+        .into_iter()
+        .filter(|problem| seen.insert(problem.key.clone()))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spec::process::ProcessRow;
+
+    fn thresholds() -> Thresholds {
+        Thresholds {
+            idle_min: 15,
+            queue_min: 30,
+            log_idle_min: 15,
+            min_free_gb: 10.0,
+        }
+    }
+
+    fn observed(pid: u32, idle_secs: i64, command: &str) -> Observed {
+        Observed {
+            row: ProcessRow {
+                pid,
+                parent: 1,
+                name: String::from("x"),
+                command: command.to_owned(),
+                age_secs: 0,
+                cpu_secs: 0.0,
+            },
+            worktree: None,
+            task: None,
+            cpu_delta_secs: 0.0,
+            idle_secs,
+        }
+    }
+
+    #[test]
+    fn idle_and_stdin_readers_are_flagged_at_the_threshold() {
+        let items = [
+            observed(1, 14 * 60, "cargo test"),
+            observed(2, 15 * 60, "cargo test"),
+            observed(3, 0, "cat > /dev/null"),
+        ];
+        let kinds: Vec<(&str, Option<u32>)> = process_problems(&items, &thresholds())
+            .iter()
+            .map(|p| (p.kind, p.pid))
+            .collect();
+        assert_eq!(kinds, vec![("idle", Some(2)), ("stdin-reader", Some(3))]);
+    }
+
+    #[test]
+    fn gpu_holder_and_waiter_are_flagged_only_when_alive() {
+        let entry = |pid, state: &str, since, log| GpuEntry {
+            file: format!("{pid}.txt"),
+            pid,
+            state: state.to_owned(),
+            since_unix: Some(since),
+            timeout_min: Some(20),
+            cwd: String::new(),
+            log: String::new(),
+            run: String::from("capture"),
+            log_mtime_unix: log,
+        };
+        let now = 100_000;
+        let entries = vec![
+            entry(10, "running", now - 3_600, Some(now - 1_200)),
+            entry(11, "waiting", now - 2_000, None),
+            entry(12, "waiting", now - 4_000, None),
+        ];
+        let alive = |pid: u32| pid != 12;
+        let kinds: Vec<&str> = gpu_problems(&entries, &alive, now, &thresholds())
+            .iter()
+            .map(|p| p.kind)
+            .collect();
+        assert_eq!(kinds, vec!["gpu-log-stale", "gpu-waiting"]);
+    }
+
+    #[test]
+    fn low_disk_is_flagged_under_the_threshold() {
+        let disks = [
+            Disk {
+                drive: String::from("C:"),
+                total_gb: 500.0,
+                free_gb: 5.4,
+            },
+            Disk {
+                drive: String::from("D:"),
+                total_gb: 900.0,
+                free_gb: 200.0,
+            },
+        ];
+        let problems = disk_problems(&disks, &thresholds());
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].key, "disk:C:");
+    }
+
+    #[test]
+    fn watch_reports_each_problem_once() {
+        let mut seen = BTreeSet::new();
+        let first = new_problems(
+            &mut seen,
+            disk_problems(
+                &[Disk {
+                    drive: String::from("C:"),
+                    total_gb: 1.0,
+                    free_gb: 1.0,
+                }],
+                &thresholds(),
+            ),
+        );
+        let again = new_problems(
+            &mut seen,
+            disk_problems(
+                &[Disk {
+                    drive: String::from("C:"),
+                    total_gb: 1.0,
+                    free_gb: 1.0,
+                }],
+                &thresholds(),
+            ),
+        );
+        assert_eq!(first.len(), 1);
+        assert!(again.is_empty());
+    }
+}

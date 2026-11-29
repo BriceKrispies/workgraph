@@ -5280,6 +5280,125 @@
       ]
     },
     {
+      "command": "workgraph ps",
+      "params": [
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "is_flag": false,
+          "kind": "option",
+          "multiple": true,
+          "opts": [
+            "--root"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--gpu-queue"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": 15,
+          "envvar": null,
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--idle-min"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        },
+        {
+          "choices": null,
+          "default": 30,
+          "envvar": null,
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--queue-min"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        },
+        {
+          "choices": null,
+          "default": 15,
+          "envvar": null,
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--log-idle-min"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        },
+        {
+          "choices": null,
+          "default": 10.0,
+          "envvar": null,
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--min-free-gb"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "float"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "envvar": null,
+          "is_flag": true,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--watch"
+          ],
+          "required": false,
+          "secondary_opts": [
+            "--no-watch"
+          ],
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": 30,
+          "envvar": null,
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--interval"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        }
+      ]
+    },
+    {
       "command": "workgraph repo depend",
       "params": [
         {
@@ -10117,7 +10236,7 @@
       ]
     }
   ],
-  "leaf_count": 198,
+  "leaf_count": 199,
   "root_options": [
     {
       "choices": null,
@@ -10170,6 +10289,7 @@
     "job",
     "mcp",
     "project",
+    "ps",
     "repo",
     "restore",
     "run",

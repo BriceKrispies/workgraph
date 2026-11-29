@@ -419,6 +419,14 @@
    "rule",
    "task",
    "workspace"
+  ],
+  "oversight_ps": [
+   "idle_min",
+   "queue_min",
+   "log_idle_min",
+   "min_free_gb",
+   "roots",
+   "gpu_queue"
   ]
  },
  "defs": {

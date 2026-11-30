@@ -328,7 +328,7 @@ Problems flagged, each with a threshold flag:
 
 | Kind | Raised when | Flag |
 | --- | --- | --- |
-| `idle` | an agent process and its whole process tree (descendants included) have used no CPU for `--idle-min` minutes (default 15). A wrapper shell whose child is busy is not flagged, and a stuck tree is reported once, at its topmost agent process | `--idle-min` |
+| `idle` | an agent process and its whole process tree (descendants included) have used no CPU for `--idle-min` minutes (default 15). A wrapper shell whose child is busy is not flagged. A tree that holds a live GPU-lock waiter (a queue entry in state `waiting`) is not flagged either: queueing for the lock is expected, and `gpu-waiting` reports it once it has queued for `--queue-min`. A stuck tree is reported once, at its topmost agent process | `--idle-min` |
 | `stdin-reader` | a command such as `cat > /dev/null` or `grep foo` reads standard input with no file or pipe to read (a heuristic on the command line) | none |
 | `gpu-log-stale` | a GPU-lock holder's log has not grown for `--log-idle-min` minutes (default 15) and the holder's whole process tree has used no CPU for `--tree-idle-min` minutes (default 15); a holder whose tree is not among the observed processes is not flagged | `--log-idle-min`, `--tree-idle-min` |
 | `gpu-waiting` | a GPU-lock waiter has queued for `--queue-min` minutes (default 30) | `--queue-min` |

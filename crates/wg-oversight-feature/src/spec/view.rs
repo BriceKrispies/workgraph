@@ -17,6 +17,23 @@ pub struct Report<'a> {
 }
 
 /// The report as the JSON document every front end serves.
+/// `text` with every control character written as an escape, so a command line holding a newline,
+/// tab or NUL is shown on one line with no raw control bytes in the terminal.
+#[must_use]
+pub fn escape_controls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 #[must_use]
 pub fn document(report: &Report<'_>) -> Value {
     let processes: Vec<Value> = report
@@ -89,7 +106,10 @@ pub fn text(document: &Value) -> String {
     out.push_str(&format!("agent processes: {}\n", processes.len()));
     out.push_str("PID      AGE      CPU_S    DELTA_S  IDLE     TASK        COMMAND\n");
     for item in processes {
-        let command: String = text_of(&item["command"]).chars().take(80).collect();
+        let command: String = escape_controls(&text_of(&item["command"]))
+            .chars()
+            .take(80)
+            .collect();
         out.push_str(&format!(
             "{:<8} {:<8} {:<8} {:<8} {:<8} {:<11} {}\n",
             text_of(&item["pid"]),

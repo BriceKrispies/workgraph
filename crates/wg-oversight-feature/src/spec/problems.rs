@@ -95,8 +95,9 @@ impl Problem {
 /// A command line cut to a readable length for a problem message.
 pub(super) fn brief(command: &str) -> String {
     const LIMIT: usize = 120;
+    let command = super::view::escape_controls(command);
     if command.chars().count() <= LIMIT {
-        return command.to_owned();
+        return command;
     }
     let head: String = command.chars().take(LIMIT).collect();
     format!("{head}...")

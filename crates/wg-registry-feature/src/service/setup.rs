@@ -5,6 +5,8 @@
 //! `spec::setup`; the decisions about what they mean are made there.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::Duration;
 
 use crate::spec::setup::{
     DoctorFacts, EventProjection, InitFacts, InitRequest, doctor_checks, doctor_result, healthy,
@@ -59,6 +61,28 @@ fn toml_files(dir: &Path) -> Result<Vec<PathBuf>, WgError> {
 
 fn read_text(path: &Path) -> Result<String, WgError> {
     std::fs::read_to_string(path).map_err(|err| io_error("read", path, &err))
+}
+
+/// The bound on each check of `doctor` and on each endpoint probe of `GET /api/v1/llm/health`.
+/// A check that has not answered by then is reported as a warning naming the check.
+pub const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Runs `probe` on its own thread and waits at most `bound` for its answer. `None` when it has
+/// not answered in time; the thread is left to finish on its own (the process does not wait for it).
+fn bounded<T: Send + 'static>(
+    bound: Duration,
+    probe: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (answer, received) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = answer.send(probe());
+    });
+    received.recv_timeout(bound).ok()
+}
+
+/// The detail of a check that ran out of time.
+fn timed_out_detail(bound: Duration) -> String {
+    format!("timed out after {} s", bound.as_secs_f64())
 }
 
 /// `git --version`, when git runs.
@@ -281,8 +305,11 @@ pub trait HealthProbe {
     fn agent(&mut self, name: &str, entry: &Map<String, Json>) -> (bool, String);
 }
 
-/// The probes against the real endpoints, executables and the heuristic provider.
-pub struct LiveProbe;
+/// The probes against the real endpoints, executables and the heuristic provider. Each probe
+/// answers within `bound`; one that does not is reported as timed out.
+pub struct LiveProbe {
+    pub bound: Duration,
+}
 
 /// The default base URL of an Ollama provider (`OllamaProviderConfig.base_url`).
 const OLLAMA_URL: &str = "http://127.0.0.1:11434";
@@ -316,15 +343,17 @@ impl HealthProbe for LiveProbe {
         name: &str,
         entry: &Map<String, Json>,
     ) -> Result<Vec<String>, String> {
-        match entry_type(entry) {
-            "ollama" => ollama(entry)
+        let (name, entry) = (name.to_owned(), entry.clone());
+        bounded(self.bound, move || match entry_type(&entry) {
+            "ollama" => ollama(&entry)
                 .list_models()
                 .map_err(|error| error.message().to_owned()),
-            "openai_compatible" => openai_compatible(name, entry)
+            "openai_compatible" => openai_compatible(&name, &entry)
                 .list_models()
                 .map_err(|error| error.message().to_owned()),
             _ => Ok(wg_intel::list_models()),
-        }
+        })
+        .unwrap_or_else(|| Err(timed_out_detail(self.bound)))
     }
 
     fn check_model(
@@ -333,22 +362,28 @@ impl HealthProbe for LiveProbe {
         entry: &Map<String, Json>,
         model: &str,
     ) -> (bool, String) {
-        match entry_type(entry) {
-            "ollama" => ollama(entry).check_model(model),
-            "openai_compatible" => openai_compatible(name, entry).check_model(model),
-            _ => wg_intel::check_model(model),
-        }
+        let (name, entry, model) = (name.to_owned(), entry.clone(), model.to_owned());
+        bounded(self.bound, move || match entry_type(&entry) {
+            "ollama" => ollama(&entry).check_model(&model),
+            "openai_compatible" => openai_compatible(&name, &entry).check_model(&model),
+            _ => wg_intel::check_model(&model),
+        })
+        .unwrap_or_else(|| (false, timed_out_detail(self.bound)))
     }
 
     fn agent(&mut self, name: &str, entry: &Map<String, Json>) -> (bool, String) {
-        if entry_type(entry) == "claude_code" {
-            ClaudeCodeProvider::new(name, ClaudeConfig::from_config(entry)).check_available()
-        } else {
-            match CommandAgentProvider::new(name, CommandConfig::from_config(entry)) {
-                Ok(provider) => provider.check_available(),
-                Err(error) => (false, error.to_string()),
+        let (name, entry) = (name.to_owned(), entry.clone());
+        bounded(self.bound, move || {
+            if entry_type(&entry) == "claude_code" {
+                ClaudeCodeProvider::new(&name, ClaudeConfig::from_config(&entry)).check_available()
+            } else {
+                match CommandAgentProvider::new(&name, CommandConfig::from_config(&entry)) {
+                    Ok(provider) => provider.check_available(),
+                    Err(error) => (false, error.to_string()),
+                }
             }
-        }
+        })
+        .unwrap_or_else(|| (false, timed_out_detail(self.bound)))
     }
 }
 
@@ -437,12 +472,22 @@ pub fn agent_listing<P: HealthProbe>(
 
 /// `GET /api/v1/agents` against the live adapters and the configuration of the application.
 pub fn agents_document(app: &App) -> Result<Value, WgError> {
-    agent_listing(&app.config()?, &mut LiveProbe)
+    agent_listing(
+        &app.config()?,
+        &mut LiveProbe {
+            bound: CHECK_TIMEOUT,
+        },
+    )
 }
 
 /// `GET /api/v1/llm/health` against the live providers and the configuration of the application.
 pub fn llm_health_document(app: &App) -> Result<Value, WgError> {
-    Ok(llm_report(&app.config()?, &mut LiveProbe))
+    Ok(llm_report(
+        &app.config()?,
+        &mut LiveProbe {
+            bound: CHECK_TIMEOUT,
+        },
+    ))
 }
 
 /// `doctor`: the checks the native build can run, with the live probes of the providers and
@@ -453,15 +498,34 @@ pub fn doctor(
     languages: Vec<String>,
     verify_events: bool,
 ) -> Result<Diagnosis, WgError> {
-    doctor_with(app, languages, verify_events, &mut LiveProbe)
+    doctor_within(app, languages, verify_events, CHECK_TIMEOUT)
 }
 
-/// [`doctor`] with the provider and adapter probes supplied by the caller.
+/// [`doctor`] with every check bounded by `bound` instead of [`CHECK_TIMEOUT`]. A check that runs
+/// out of time is a warning naming the check; the run does not wait for it.
+pub fn doctor_within(
+    app: &mut App,
+    languages: Vec<String>,
+    verify_events: bool,
+    bound: Duration,
+) -> Result<Diagnosis, WgError> {
+    doctor_with(
+        app,
+        languages,
+        verify_events,
+        &mut LiveProbe { bound },
+        bound,
+    )
+}
+
+/// [`doctor`] with the provider and adapter probes supplied by the caller, and every check that
+/// is not a probe bounded by `bound`.
 pub fn doctor_with<P: HealthProbe>(
     app: &mut App,
     languages: Vec<String>,
     verify_events: bool,
     probe: &mut P,
+    bound: Duration,
 ) -> Result<Diagnosis, WgError> {
     let config = app.config()?;
     let (llm, agents) = provider_health(&config, probe);
@@ -470,11 +534,28 @@ pub fn doctor_with<P: HealthProbe>(
     } else {
         None
     };
+    let mut timed_out = Vec::new();
+    let git = match bounded(bound, git_version) {
+        Some(version) => version,
+        None => {
+            timed_out.push("git".to_owned());
+            None
+        }
+    };
+    let integrity = match app.runtime.store.integrity_check_within(bound)? {
+        Some(verdict) => verdict,
+        None => {
+            timed_out.push("database integrity".to_owned());
+            String::new()
+        }
+    };
     let facts = DoctorFacts {
-        git: git_version(),
+        git,
         current_revision: app.runtime.store.current_revision()?,
         head_revision: head_revision().map(str::to_owned),
-        integrity: app.runtime.store.integrity_check()?,
+        integrity,
+        timed_out,
+        bound,
         journal_mode: app.runtime.store.journal_mode()?,
         config_problems: config_problems(app)?,
         config_file: app.paths.config_file().as_str().to_owned(),

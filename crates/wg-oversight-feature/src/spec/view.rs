@@ -197,4 +197,46 @@ mod tests {
         assert_eq!(format_secs(90), "1m30s");
         assert_eq!(format_secs(5_400), "1h30m");
     }
+
+    #[test]
+    fn ps_numbers_are_plain_json_numbers() {
+        use crate::spec::process::ProcessRow;
+        let observed = [Observed {
+            row: ProcessRow {
+                pid: 16620,
+                parent: 4,
+                name: "node.exe".into(),
+                command: "node worker.js".into(),
+                age_secs: 90,
+                cpu_secs: 2.25,
+            },
+            worktree: None,
+            task: None,
+            cpu_delta_secs: 0.5,
+            idle_secs: 0,
+        }];
+        let thresholds = Thresholds {
+            idle_min: 15,
+            queue_min: 30,
+            log_idle_min: 15,
+            tree_idle_min: 15,
+            min_free_gb: 10.0,
+            sat_pct: 90.0,
+            sat_min: 5,
+            hog_min: 60,
+        };
+        let report = Report {
+            now: 1_700_000_000,
+            roots: &[],
+            thresholds: &thresholds,
+            observed: &observed,
+            gpu: Value::Null,
+            disks: &[],
+            problems: &[],
+        };
+        let text = wg_json::http_json(&wg_json::to_value(&document(&report))).unwrap();
+        assert!(text.contains(r#""pid":16620"#), "{text}");
+        assert!(text.contains(r#""age_secs":90"#), "{text}");
+        assert!(!text.contains("serde_json"), "{text}");
+    }
 }

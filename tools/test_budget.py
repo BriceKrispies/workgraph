@@ -16,6 +16,7 @@ prints before each target runs. A binary's time is the gap to the next header.
 from __future__ import annotations
 
 import argparse
+import os
 import queue
 import re
 import shutil
@@ -26,7 +27,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check import ROOT, kill_tree  # noqa: E402  (reuses the process-tree killer)
+from check import ROOT, TEST_GIT_ENV, kill_tree  # noqa: E402  (shared with the gate)
 
 CEILING_SECS = 120
 HEADER = re.compile(r"^\s+(Running|Doc-tests)\s+(.*)$")
@@ -42,6 +43,7 @@ def run_budgeted(argv: list[str], budget: float) -> tuple[int, list[tuple[float,
         start_new_session=sys.platform != "win32",
         encoding="utf-8",
         errors="replace",
+        env={**os.environ, **TEST_GIT_ENV},
     )
     lines: queue.Queue[str | None] = queue.Queue()
 

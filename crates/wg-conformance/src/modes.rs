@@ -271,6 +271,7 @@ mod tests {
     use super::*;
     use crate::compare::Verdict;
     use crate::normalise::FullNormaliser;
+    use std::sync::Condvar;
 
     fn scratch(name: &str) -> PathBuf {
         let nanos = std::time::SystemTime::now()
@@ -335,21 +336,39 @@ mod tests {
     #[test]
     fn results_come_back_in_item_order_whatever_order_workers_finish_in() {
         let items: Vec<u64> = (0..6).collect();
+        let expected: Vec<u64> = items.iter().map(|i| i * 10).collect();
+        // Item 0 is held until item 2 has finished, so with three workers the completion order is
+        // forced: 2 finishes before 0. No timing is involved. Item 0 can only wait on item 2, which
+        // never waits, and with three workers item 2 is always taken by a worker that is not
+        // blocked on item 0.
         let finished = Mutex::new(Vec::new());
-        // Earlier items sleep longer, so with three workers they finish out of order.
+        let two_done = (Mutex::new(false), Condvar::new());
         let out = run_in_order(&items, 3, |&i| {
-            std::thread::sleep(std::time::Duration::from_millis(10 * (6 - i)));
+            if i == 0 {
+                let (flag, signal) = &two_done;
+                let mut set = flag.lock().unwrap();
+                while !*set {
+                    set = signal.wait(set).unwrap();
+                }
+            }
             finished.lock().unwrap().push(i);
+            if i == 2 {
+                let (flag, signal) = &two_done;
+                *flag.lock().unwrap() = true;
+                signal.notify_all();
+            }
             i * 10
         });
-        let expected: Vec<u64> = items.iter().map(|i| i * 10).collect();
         assert_eq!(out, expected);
-        assert_ne!(
-            finished.into_inner().unwrap(),
-            items,
-            "the workers must actually finish out of order"
+        let order = finished.into_inner().unwrap();
+        let position = |item: u64| order.iter().position(|&i| i == item).unwrap();
+        assert!(
+            position(2) < position(0),
+            "the workers must finish out of order, got {order:?}"
         );
-        for jobs in [1, 2, 6, 64] {
+        // The ungated worker counts, including one worker (which would deadlock on the gate above),
+        // must all return the results in item order.
+        for jobs in [1, 2, 3, 6, 64] {
             assert_eq!(run_in_order(&items, jobs, |&i| i * 10), expected);
         }
         let none: Vec<u64> = Vec::new();

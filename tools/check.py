@@ -61,11 +61,31 @@ def kill_tree(proc: subprocess.Popen[bytes]) -> None:
     proc.wait()
 
 
+# Git's background housekeeping (`git maintenance run --auto` and `gc --auto`) starts a process
+# after most commits the test fixtures make. No test asserts on it, and on a loaded machine each
+# process costs seconds of the budget, so every test step turns it off.
+TEST_GIT_ENV = {
+    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_KEY_0": "maintenance.auto",
+    "GIT_CONFIG_VALUE_0": "false",
+    "GIT_CONFIG_KEY_1": "gc.auto",
+    "GIT_CONFIG_VALUE_1": "0",
+}
+
+
+def test_jobs() -> int:
+    """Parallel jobs for the conformance run: the test-thread cap when one is set, else the CPU count."""
+    cap = os.environ.get("RUST_TEST_THREADS", "").strip()
+    return int(cap) if cap.isdigit() and int(cap) > 0 else (os.cpu_count() or 4)
+
+
 def test_step(name: str, argv: list[str], cwd: Path = ROOT) -> None:
     """Run a test step under the test budget. Past TEST_BUDGET_SECS it is killed and fails."""
     print(f"\n==> {name}: {' '.join(argv)} (budget {TEST_BUDGET_SECS} s)", flush=True)
     started = time.monotonic()
-    proc = subprocess.Popen(argv, cwd=cwd, start_new_session=os.name != "nt")
+    proc = subprocess.Popen(
+        argv, cwd=cwd, start_new_session=os.name != "nt", env={**os.environ, **TEST_GIT_ENV}
+    )
     try:
         code = proc.wait(timeout=TEST_BUDGET_SECS)
     except subprocess.TimeoutExpired:
@@ -95,8 +115,11 @@ def main() -> None:
     if args.tests:
         step("cargo test build", [cargo, "test", "--workspace", "--no-run"])
         test_step("cargo test", [cargo, "test", "--workspace"])
-        step("cargo build bins", [cargo, "build", "--workspace", "--bins"])
-        bin_dir = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "debug"
+        # The conformance corpus runs the optimised binaries: a debug `workgraph` starts about five
+        # times slower, and the corpus is mostly process starts. The install step builds the same
+        # release profile, so this build is reused there.
+        step("cargo build bins (release)", [cargo, "build", "--release", "--workspace", "--bins"])
+        bin_dir = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "release"
         exe = ".exe" if os.name == "nt" else ""
         test_step(
             "conformance check",
@@ -104,7 +127,7 @@ def main() -> None:
                 str(bin_dir / f"wg-conformance{exe}"),
                 "check",
                 "--jobs",
-                str(os.cpu_count() or 4),
+                str(test_jobs()),
                 "--scenarios",
                 "tests/conformance/scenarios",
                 "--golden",

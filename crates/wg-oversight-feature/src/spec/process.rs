@@ -298,6 +298,20 @@ pub fn is_known_system_service(name: &str) -> bool {
     SYSTEM_SERVICES.contains(&lower.as_str())
 }
 
+/// Whether a process is Workgraph's own daemon (`workgraph serve`) or a stdio MCP server
+/// (`workgraph mcp`). They are infrastructure, not orphans, whatever CPU they use.
+#[must_use]
+pub fn is_workgraph_infrastructure(name: &str, command: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    if lower != "workgraph.exe" && lower != "workgraph" {
+        return false;
+    }
+    command
+        .split_whitespace()
+        .nth(1)
+        .is_some_and(|sub| sub == "serve" || sub == "mcp")
+}
+
 /// Commands that read standard input, with how many file operands they take before they stop
 /// reading it. `usize::MAX` marks a command that reads standard input whatever its operands.
 const STDIN_FILTERS: [(&str, usize); 15] = [

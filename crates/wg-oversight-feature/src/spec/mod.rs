@@ -35,6 +35,7 @@ pub const DEFAULT_TREE_IDLE_MIN: u64 = 15;
 pub const DEFAULT_MIN_FREE_GB: f64 = 10.0;
 pub const DEFAULT_SAT_PCT: f64 = 95.0;
 pub const DEFAULT_SAT_MIN: u64 = 5;
+pub const DEFAULT_HOG_MIN: u64 = 3;
 
 /// The options of one `ps` invocation, read from its matches.
 #[derive(Clone, Debug, PartialEq)]
@@ -65,6 +66,7 @@ pub fn options(m: &ArgMatches) -> Options {
             tree_idle_min: parsed(m, "--tree-idle-min", DEFAULT_TREE_IDLE_MIN),
             sat_pct: parsed(m, "--sat-pct", DEFAULT_SAT_PCT),
             sat_min: parsed(m, "--sat-min", DEFAULT_SAT_MIN),
+            hog_min: parsed(m, "--hog-min", DEFAULT_HOG_MIN),
             min_free_gb: one(m, "--min-free-gb")
                 .and_then(|text| text.parse().ok())
                 .unwrap_or(DEFAULT_MIN_FREE_GB),
@@ -118,6 +120,7 @@ pub fn options_from_json(arguments: &serde_json::Value) -> Options {
             tree_idle_min: DEFAULT_TREE_IDLE_MIN,
             sat_pct: DEFAULT_SAT_PCT,
             sat_min: DEFAULT_SAT_MIN,
+            hog_min: DEFAULT_HOG_MIN,
             min_free_gb: arguments
                 .get("min_free_gb")
                 .and_then(serde_json::Value::as_f64)
@@ -154,6 +157,8 @@ mod tests {
                 "90",
                 "--sat-min",
                 "2",
+                "--hog-min",
+                "9",
             ])
             .expect("every threshold flag is in contracts/cli.json");
         let options = options(&m);
@@ -164,5 +169,6 @@ mod tests {
         assert!((options.thresholds.min_free_gb - 7.5).abs() < f64::EPSILON);
         assert!((options.thresholds.sat_pct - 90.0).abs() < f64::EPSILON);
         assert_eq!(options.thresholds.sat_min, 2);
+        assert_eq!(options.thresholds.hog_min, 9);
     }
 }

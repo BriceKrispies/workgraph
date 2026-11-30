@@ -17,6 +17,19 @@ busy resource), `4` not found, `5` permission denied, `6` provider unavailable, 
 | Group | Commands |
 | --- | --- |
 | `init`, `doctor` | create storage/schema/first workspace; health checks (`--verify-events`) |
+
+### Doctor timeouts
+
+`doctor` (and `--json doctor`) bounds every check at **5 seconds**. That covers the `git --version`
+probe, the database integrity scan, and each LLM provider and agent adapter probe (an Ollama or
+OpenAI-compatible endpoint that does not answer, an agent executable that does not resolve). The
+checks run one after another, so a run that hits the bound on every check takes at most 5 seconds
+per check it runs. A check that runs out of time is reported as a warning naming it, with the
+detail `timed out after 5 s`, and the run still ends with its verdict. The integrity scan is
+interrupted at the bound, so a large database does not stall the command. The other database reads
+in `doctor` are small and are bounded only by the store's 15-second busy timeout when another
+process holds the write lock. The same 5-second bound applies to the endpoint probes of
+`GET /api/v1/llm/health` and `GET /api/v1/agents`.
 | `serve` | HTTP API + UI + Streamable HTTP MCP at `/mcp/` + in-process worker (`--no-worker`, `--no-mcp`); binds only `--host` (loopback by default); `--lan` (opt-in, or `server.lan = true`) also serves paired devices on the local network, `--local` turns that off; `--ensure`, `--restart` and `--passive` run the one daemon (see [below](#the-daemon)) |
 | `mcp` | MCP server over stdio (default) or HTTP; `--agent-name`, `--grant run:start` |
 | `workspace` | `create`, `list`, `show`, `use`, `archive`, `set --allowed-root --review-on-land on|off` |

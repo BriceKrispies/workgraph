@@ -103,6 +103,11 @@ pub struct DoctorFacts {
     pub current_revision: Option<String>,
     pub head_revision: Option<String>,
     pub integrity: String,
+    /// The names of the checks that ran out of time (`git`, `database integrity`). Their rows are
+    /// warnings, whatever their value.
+    pub timed_out: Vec<String>,
+    /// The bound each check ran under; quoted in the detail of a timed-out check.
+    pub bound: std::time::Duration,
     pub journal_mode: String,
     /// The problems `config validate` reports.
     pub config_problems: Vec<String>,
@@ -155,6 +160,18 @@ fn check(name: &str, ok: bool, detail: impl Into<String>, level: &'static str) -
     }
 }
 
+/// The warning of a check that ran out of time, when `facts` says it did.
+fn timed_out(facts: &DoctorFacts, name: &str) -> Option<Check> {
+    facts.timed_out.iter().any(|timed| timed == name).then(|| {
+        check(
+            name,
+            false,
+            format!("timed out after {} s", facts.bound.as_secs_f64()),
+            "warning",
+        )
+    })
+}
+
 fn shown(revision: Option<&String>) -> String {
     revision.map_or_else(|| "None".to_owned(), Clone::clone)
 }
@@ -177,22 +194,24 @@ pub fn doctor_checks(facts: &DoctorFacts) -> Vec<Check> {
     };
     let base = vec![
         check("python", true, "not required (native binary)", "error"),
-        match &facts.git {
+        timed_out(facts, "git").unwrap_or_else(|| match &facts.git {
             Some(version) => check("git", true, version.clone(), "error"),
             None => check("git", false, "git not found on PATH", "error"),
-        },
+        }),
         check(
             "schema",
             facts.current_revision == facts.head_revision,
             schema,
             "error",
         ),
-        check(
-            "database integrity",
-            facts.integrity == "ok",
-            facts.integrity.clone(),
-            "error",
-        ),
+        timed_out(facts, "database integrity").unwrap_or_else(|| {
+            check(
+                "database integrity",
+                facts.integrity == "ok",
+                facts.integrity.clone(),
+                "error",
+            )
+        }),
         check(
             "journal mode",
             facts.journal_mode == "wal",

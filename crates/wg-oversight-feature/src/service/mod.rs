@@ -81,7 +81,8 @@ pub fn sample_processes() -> Result<Vec<ProcessRow>, WgError> {
 /// The PowerShell JSON of [`sample_processes`]. A single process arrives as an object, not an
 /// array; both are accepted.
 pub fn parse_windows_rows(text: &str) -> Result<Vec<ProcessRow>, WgError> {
-    let value: Value = serde_json::from_str(text.trim())
+    let sanitized = escape_raw_controls_in_strings(text.trim());
+    let value: Value = serde_json::from_str(&sanitized)
         .map_err(|err| WgError::workgraph(format!("oversight: process list is not JSON: {err}")))?;
     let items = match value {
         Value::Array(items) => items,
@@ -104,6 +105,46 @@ pub fn parse_windows_rows(text: &str) -> Result<Vec<ProcessRow>, WgError> {
             })
         })
         .collect())
+}
+
+/// Escapes raw control characters that sit inside JSON string literals. PowerShell's `ConvertTo-Json`
+/// does not always escape them, and one command line with an embedded newline or NUL would make the
+/// whole process list unparseable. Characters outside strings are left as they are.
+#[must_use]
+pub fn escape_raw_controls_in_strings(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if !in_string {
+            in_string = ch == '"';
+            out.push(ch);
+            continue;
+        }
+        if (ch as u32) < 0x20 {
+            if escaped {
+                // The backslash before this byte was meant as a literal backslash.
+                out.push('\\');
+                escaped = false;
+            }
+            match ch {
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c => out.push_str(&format!("\\u{:04x}", c as u32)),
+            }
+            continue;
+        }
+        if escaped {
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == '"' {
+            in_string = false;
+        }
+        out.push(ch);
+    }
+    out
 }
 
 /// The `ps -eo pid=,ppid=,etimes=,cputimes=,args=` lines.
@@ -359,4 +400,36 @@ fn save_tracks(path: &Path, tracks: &Tracks) {
 /// A failed sample as the command reports it.
 pub fn failure(error: WgError) -> CliFailure {
     CliFailure::Domain(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{escape_raw_controls_in_strings, parse_windows_rows};
+
+    #[test]
+    fn a_command_line_with_raw_newline_tab_and_nul_is_sampled_and_shown_escaped() {
+        let raw = "[{\"pid\":7,\"parent\":1,\"name\":\"bash.exe\",\"command\":\"bash -c 'echo\tx\nb\u{0}c'\",\"age\":3,\"cpu\":0.5}]";
+        let rows = parse_windows_rows(raw).expect("raw control characters must still parse");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].pid, 7);
+        assert_eq!(rows[0].command, "bash -c 'echo\tx\nb\u{0}c'");
+        assert_eq!(
+            crate::spec::view::escape_controls(&rows[0].command),
+            "bash -c 'echo\\tx\\nb\\u0000c'"
+        );
+    }
+
+    #[test]
+    fn a_backslash_before_a_raw_control_byte_stays_a_literal_backslash() {
+        let raw = "{\"command\":\"a\\\u{1}b\"}";
+        let fixed = escape_raw_controls_in_strings(raw);
+        let value: serde_json::Value = serde_json::from_str(&fixed).expect("must parse");
+        assert_eq!(value["command"], "a\\\u{1}b");
+    }
+
+    #[test]
+    fn valid_json_with_escapes_is_left_unchanged() {
+        let text = r#"{"command":"x\"y\\","n":1}"#;
+        assert_eq!(escape_raw_controls_in_strings(text), text);
+    }
 }

@@ -51,6 +51,8 @@ pub struct Thresholds {
     pub sat_pct: f64,
     /// Minutes the machine may stay saturated before it is flagged.
     pub sat_min: u64,
+    /// Minutes a process must stay busy at a core or more before it is flagged as a hog.
+    pub hog_min: u64,
 }
 
 /// One fixed drive: its letter and its space.
@@ -249,6 +251,7 @@ mod tests {
             min_free_gb: 10.0,
             sat_pct: 95.0,
             sat_min: 5,
+            hog_min: 3,
         }
     }
 

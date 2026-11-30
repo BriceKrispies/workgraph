@@ -54,10 +54,11 @@ privilege.
 
 ## HTTP API and Streamable HTTP MCP
 
-- Binds to `127.0.0.1`, plus, by default, this machine's private local-network address (the
-  interface with the default route, never `0.0.0.0`). `--local` or `server.lan = false` turns
-  the second listener off; it is also skipped when no RFC 1918 address is found. Binding any
-  other address requires both configuration and `--allow-remote`.
+- Binds to exactly the `--host` given (default `127.0.0.1`) and nothing else. No second listener
+  is opened unless it is explicitly requested: `serve --lan` or `server.lan = true` also binds the
+  private local-network address (the interface with the default route, never `0.0.0.0`), and is
+  skipped when no RFC 1918 address is found. `--local` turns it off again. Binding any other host
+  requires both configuration and `--allow-remote`.
 - On the local-network listener only clients in `server.lan_networks` (default: RFC 1918 and
   IPv6 unique-local ranges) and loopback are answered; `/mcp` answers loopback clients only.
 - A browser on another device is not given the token until it is paired: `serve` prints a

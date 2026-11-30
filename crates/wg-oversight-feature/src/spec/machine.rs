@@ -7,7 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use super::problems::{Problem, Thresholds, brief};
-use super::process::{ProcessRow, is_agent_shell, is_known_system_service};
+use super::process::{
+    ProcessRow, is_agent_shell, is_known_system_service, is_workgraph_infrastructure,
+};
 
 /// A process busy at this share of one core, or more, is a hog candidate.
 pub const HOG_CORE_PCT: f64 = 50.0;
@@ -28,6 +30,9 @@ pub struct Machine {
     pub saturated_since_unix: Option<i64>,
     /// Every process at the sample: pid to (start, CPU seconds so far).
     pub procs: BTreeMap<u32, (i64, f64)>,
+    /// Processes busy at a core or more at the sample, as pid to (start, since). `since` is when
+    /// their current run of busy samples began, so a hog must stay busy for `hog_min` minutes.
+    pub hot: BTreeMap<u32, (i64, i64)>,
 }
 
 impl Machine {
@@ -39,6 +44,9 @@ impl Machine {
             "saturated_since": self.saturated_since_unix,
             "procs": self.procs.iter().map(|(pid, (start, cpu))| {
                 json!({ "pid": pid, "start": start, "cpu": cpu })
+            }).collect::<Vec<_>>(),
+            "hot": self.hot.iter().map(|(pid, (start, since))| {
+                json!({ "pid": pid, "start": start, "since": since })
             }).collect::<Vec<_>>(),
         })
     }
@@ -58,10 +66,28 @@ impl Machine {
                 ))
             })
             .collect();
+        // A sample written before the hog streaks existed has none.
+        let hot = value
+            .get("hot")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| {
+                        let pid = u32::try_from(item.get("pid")?.as_u64()?).ok()?;
+                        Some((
+                            pid,
+                            (item.get("start")?.as_i64()?, item.get("since")?.as_i64()?),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         Some(Machine {
             at_unix: value.get("at")?.as_i64()?,
             saturated_since_unix: value.get("saturated_since").and_then(Value::as_i64),
             procs,
+            hot,
         })
     }
 }
@@ -131,6 +157,7 @@ pub fn machine_problems(
                 (row.pid, (start, row.cpu_secs))
             })
             .collect(),
+        hot: BTreeMap::new(),
     };
     let Some(previous) = previous else {
         return Outcome {
@@ -156,10 +183,12 @@ pub fn machine_problems(
         .iter()
         .map(|row| (row.pid, row.name.to_ascii_lowercase()))
         .collect();
+    // Workgraph's own serve and mcp processes are infrastructure: never hogs, shown as top consumers.
     let system: BTreeSet<u32> = rows
         .iter()
         .filter(|row| {
             is_known_system_service(&row.name)
+                || is_workgraph_infrastructure(&row.name, &row.command)
                 || names.get(&row.parent).map(String::as_str) == Some("services.exe")
         })
         .map(|row| row.pid)
@@ -219,10 +248,36 @@ pub fn machine_problems(
         }
     }
 
-    let mut groups: BTreeMap<String, Vec<(u32, f64)>> = BTreeMap::new();
+    // A busy process keeps a streak from the start of its run of busy samples. The streak carries
+    // over while the process stays busy and the pid keeps its start time; a single busy sample
+    // starts a new streak and cannot be flagged on its own.
+    let mut hot_since: BTreeMap<u32, i64> = BTreeMap::new();
     for (row, delta) in &deltas {
         let pct = delta / dt * 100.0;
         if pct < HOG_CORE_PCT || system.contains(&row.pid) {
+            continue;
+        }
+        let start = now - i64::try_from(row.age_secs).unwrap_or(i64::MAX);
+        let since = match previous.hot.get(&row.pid) {
+            Some(&(prev_start, prev_since))
+                if (prev_start - start).abs() <= START_TOLERANCE_SECS =>
+            {
+                prev_since
+            }
+            _ => previous.at_unix,
+        };
+        next.hot.insert(row.pid, (start, since));
+        hot_since.insert(row.pid, since);
+    }
+    let hog_secs = i64::try_from(thresholds.hog_min * 60).unwrap_or(i64::MAX);
+
+    let mut groups: BTreeMap<String, Vec<(u32, f64)>> = BTreeMap::new();
+    for (row, delta) in &deltas {
+        let pct = delta / dt * 100.0;
+        let Some(&since) = hot_since.get(&row.pid) else {
+            continue;
+        };
+        if now - since < hog_secs {
             continue;
         }
         let orphan = !agent.contains(&row.pid)
@@ -297,6 +352,7 @@ mod tests {
             min_free_gb: 10.0,
             sat_pct: 95.0,
             sat_min: 5,
+            hog_min: 3,
         }
     }
 
@@ -556,6 +612,152 @@ mod tests {
             "{:?}",
             orphan.problems
         );
+    }
+
+    #[test]
+    fn a_hog_must_stay_busy_for_hog_min_minutes_not_one_sample() {
+        // One core, sampled every minute, a bare busy loop at 100% of a core. The pid keeps the
+        // same start time (0) across samples, so its streak carries over.
+        let busy = |now: i64, cpu: f64| {
+            vec![ProcessRow {
+                pid: 60,
+                parent: 1,
+                name: String::from("pwsh.exe"),
+                command: String::from("pwsh.exe -Command while($true){}"),
+                age_secs: u64::try_from(now).unwrap_or(0),
+                cpu_secs: cpu,
+            }]
+        };
+        let th = thresholds();
+        let mut previous = machine_problems(&busy(0, 0.0), &none(), &none(), None, 0, 1, &th).next;
+        // Minutes 1 to 2: still under the 3-minute window, so no hog yet.
+        for minute in 1..=2_i64 {
+            let now = minute * 60;
+            let outcome = machine_problems(
+                &busy(now, f64::from(u32::try_from(now).unwrap_or(0))),
+                &none(),
+                &none(),
+                Some(&previous),
+                now,
+                1,
+                &th,
+            );
+            assert!(
+                outcome.problems.iter().all(|p| p.kind != "cpu-hog"),
+                "minute {minute}: {:?}",
+                outcome.problems
+            );
+            previous = outcome.next;
+        }
+        // Minute 3: the streak reaches hog_min, so the hog is flagged.
+        let outcome = machine_problems(
+            &busy(180, 180.0),
+            &none(),
+            &none(),
+            Some(&previous),
+            180,
+            1,
+            &th,
+        );
+        assert!(
+            outcome.problems.iter().any(|p| p.kind == "cpu-hog"),
+            "{:?}",
+            outcome.problems
+        );
+    }
+
+    #[test]
+    fn a_single_busy_sample_is_not_a_hog_and_resets_the_streak() {
+        let quiet = |now: i64, cpu: f64| {
+            vec![ProcessRow {
+                pid: 61,
+                parent: 1,
+                name: String::from("pwsh.exe"),
+                command: String::from("pwsh.exe -Command while($true){}"),
+                age_secs: u64::try_from(now).unwrap_or(0),
+                cpu_secs: cpu,
+            }]
+        };
+        let th = thresholds();
+        // Busy in the first minute only; then idle for three minutes.
+        let mut previous = machine_problems(&quiet(0, 0.0), &none(), &none(), None, 0, 1, &th).next;
+        // The busy minute: 60 CPU seconds in 60 s on one core, so the process is hot once.
+        let outcome = machine_problems(
+            &quiet(60, 60.0),
+            &none(),
+            &none(),
+            Some(&previous),
+            60,
+            1,
+            &th,
+        );
+        assert!(outcome.problems.iter().all(|p| p.kind != "cpu-hog"));
+        assert!(outcome.next.hot.contains_key(&61));
+        previous = outcome.next;
+        // The CPU total stays at 60 s from here on, so each later minute is idle and the streak
+        // is dropped instead of carried over.
+        for now in [120_i64, 180, 240] {
+            let outcome = machine_problems(
+                &quiet(now, 60.0),
+                &none(),
+                &none(),
+                Some(&previous),
+                now,
+                1,
+                &th,
+            );
+            assert!(
+                outcome.problems.iter().all(|p| p.kind != "cpu-hog"),
+                "{:?}",
+                outcome.problems
+            );
+            previous = outcome.next;
+        }
+        assert!(previous.hot.is_empty(), "an idle process keeps no streak");
+    }
+
+    #[test]
+    fn workgraph_serve_and_mcp_are_never_hogs_but_stay_top_consumers() {
+        let serve =
+            "C:\\Users\\Brice\\.local\\bin\\workgraph.exe serve --host 127.0.0.1 --port 8765";
+        let mcp = "C:\\Users\\Brice\\.local\\bin\\workgraph.exe mcp --agent-name claude-code";
+        let first = [
+            row(70, "workgraph.exe", serve, 0.0),
+            row(71, "workgraph.exe", mcp, 0.0),
+        ];
+        let second = [
+            row(70, "workgraph.exe", serve, 600.0),
+            row(71, "workgraph.exe", mcp, 600.0),
+        ];
+        let outcome = second_sample(&first, &second, &none(), &none(), 2);
+        assert!(
+            outcome.problems.iter().all(|p| p.kind != "cpu-hog"),
+            "{:?}",
+            outcome.problems
+        );
+        let saturated = outcome
+            .problems
+            .iter()
+            .find(|p| p.kind == "cpu-saturated")
+            .expect("both processes keep the machine busy");
+        assert!(
+            saturated.message.contains("workgraph.exe (70) [system]"),
+            "{}",
+            saturated.message
+        );
+    }
+
+    #[test]
+    fn a_workgraph_command_other_than_serve_or_mcp_is_not_infrastructure() {
+        assert!(is_workgraph_infrastructure(
+            "workgraph.exe",
+            "workgraph.exe serve --port 8765"
+        ));
+        assert!(!is_workgraph_infrastructure(
+            "workgraph.exe",
+            "workgraph.exe task show WG-1"
+        ));
+        assert!(!is_workgraph_infrastructure("pwsh.exe", "pwsh.exe serve"));
     }
 
     #[test]

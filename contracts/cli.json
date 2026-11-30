@@ -5396,6 +5396,20 @@
         },
         {
           "choices": null,
+          "default": 3,
+          "envvar": null,
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--hog-min"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        },
+        {
+          "choices": null,
           "default": 10.0,
           "envvar": null,
           "is_flag": false,

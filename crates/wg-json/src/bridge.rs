@@ -55,6 +55,10 @@ const UUID: &str = "$wg_json::Uuid";
 const PYSTR: &str = "$wg_json::PyStr";
 const MODEL: &str = "$wg_json::Model";
 const DICT: &str = "$wg_json::Dict";
+// The name `serde_json` gives a number it holds as text (its `arbitrary_precision` feature). It
+// serialises as a one-field struct under this name, so a `serde_json::Value` that reaches this
+// serializer must be read back as a number here, not as a model.
+const SERDE_JSON_NUMBER: &str = "$serde_json::private::Number";
 
 /// Why a value could not become a [`Value`]: a map key that is not text, or an integer outside
 /// 128 bits. Derived DTOs never hit it.
@@ -375,6 +379,20 @@ impl Serializer for ValueSerializer {
     }
 }
 
+/// The number `serde_json` wrote as text: an integer when it parses as one, else a float.
+fn serde_json_number(fields: Vec<(String, Value)>) -> Result<Value, BridgeError> {
+    let text = match fields.as_slice() {
+        [(_, Value::Str(text))] => string_of(text),
+        _ => return Err(refuse("invalid number")),
+    };
+    if let Ok(int) = text.parse::<i128>() {
+        return Ok(Value::Int(int));
+    }
+    text.parse::<f64>()
+        .map(Value::Float)
+        .map_err(|_| refuse("invalid number"))
+}
+
 fn string_of(text: &PyStr) -> String {
     text.code_points()
         .iter()
@@ -548,6 +566,9 @@ private_builders! {
             Ok(())
         }
         fn end(self) -> Result<Value, BridgeError> {
+            if self.1 == SERDE_JSON_NUMBER {
+                return serde_json_number(self.2);
+            }
             if self.0.dict {
                 return Ok(Value::Dict(
                     self.2
@@ -711,5 +732,34 @@ mod tests {
             cli_json(&to_value(&original)).unwrap(),
             cli_json(&original).unwrap()
         );
+    }
+
+    #[test]
+    fn serde_json_values_keep_their_numbers() {
+        let doc = serde_json::json!({
+            "pid": 16620,
+            "negative": -3,
+            "ratio": 0.5,
+            "whole": 1.0,
+            "nested": [7, {"cpu": 2.25}],
+        });
+        let value = to_value(&doc);
+        assert_eq!(
+            http_json(&value).unwrap(),
+            r#"{"pid":16620,"negative":-3,"ratio":0.5,"whole":1.0,"nested":[7,{"cpu":2.25}]}"#
+        );
+    }
+
+    #[test]
+    fn a_serde_json_number_without_text_is_refused() {
+        struct NotText;
+        impl Serialize for NotText {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                let mut fields = serializer.serialize_struct(SERDE_JSON_NUMBER, 1)?;
+                fields.serialize_field(SERDE_JSON_NUMBER, &true)?;
+                fields.end()
+            }
+        }
+        assert!(try_to_value(&NotText).is_err());
     }
 }

@@ -8,13 +8,9 @@ use serde_json::{Value, json};
 use super::gpu::GpuEntry;
 use super::track::Observed;
 
-/// Seconds since the holder's process tree last used CPU: the smallest idle time among the holder
-/// and the processes under it. `None` when the holder is not among the observed processes.
+/// The pids of `pid` and every observed process under it, at any depth.
 #[must_use]
-pub fn tree_idle_secs(observed: &[Observed], pid: u32) -> Option<i64> {
-    if !observed.iter().any(|item| item.row.pid == pid) {
-        return None;
-    }
+pub fn tree_members(observed: &[Observed], pid: u32) -> BTreeSet<u32> {
     let mut members = BTreeSet::from([pid]);
     loop {
         let before = members.len();
@@ -27,6 +23,17 @@ pub fn tree_idle_secs(observed: &[Observed], pid: u32) -> Option<i64> {
             break;
         }
     }
+    members
+}
+
+/// Seconds since the holder's process tree last used CPU: the smallest idle time among the holder
+/// and the processes under it. `None` when the holder is not among the observed processes.
+#[must_use]
+pub fn tree_idle_secs(observed: &[Observed], pid: u32) -> Option<i64> {
+    if !observed.iter().any(|item| item.row.pid == pid) {
+        return None;
+    }
+    let members = tree_members(observed, pid);
     observed
         .iter()
         .filter(|item| members.contains(&item.row.pid))
@@ -97,13 +104,17 @@ pub(super) fn brief(command: &str) -> String {
 
 /// The flags raised by agent processes: a process tree idle for `idle_min` minutes, and a command
 /// that reads standard input with none. A process is judged by its whole tree, so a wrapper shell
-/// waiting on a busy child is not idle. A stuck tree is reported once, at its topmost process, not
-/// once per process in it. `shown` is the processes to report on; `observed` is every agent
-/// process, system helpers included, since they belong to the tree.
+/// waiting on a busy child is not idle. A tree whose process is a live GPU-lock waiter (`waiters`,
+/// the pids of queue entries in state `waiting`) is not idle either: queueing for the lock is
+/// expected, and the queue-wait rule reports it once it has waited too long. A stuck tree is
+/// reported once, at its topmost process, not once per process in it. `shown` is the processes to
+/// report on; `observed` is every agent process, system helpers included, since they belong to the
+/// tree.
 #[must_use]
 pub fn process_problems(
     shown: &[Observed],
     observed: &[Observed],
+    waiters: &BTreeSet<u32>,
     thresholds: &Thresholds,
 ) -> Vec<Problem> {
     let mut out = Vec::new();
@@ -118,7 +129,10 @@ pub fn process_problems(
             .then(|| tree_idle_secs(observed, item.row.parent))
             .flatten();
         let under_idle_parent = parent_tree_idle.is_some_and(|idle| idle >= threshold);
-        if tree_idle >= threshold && !under_idle_parent {
+        let waiting_for_gpu = tree_members(observed, pid)
+            .iter()
+            .any(|member| waiters.contains(member));
+        if tree_idle >= threshold && !under_idle_parent && !waiting_for_gpu {
             out.push(Problem {
                 key: format!("idle:{pid}"),
                 kind: "idle",
@@ -279,10 +293,11 @@ mod tests {
             observed(2, 15 * 60, "cargo test"),
             observed(3, 0, "cat > /dev/null"),
         ];
-        let kinds: Vec<(&str, Option<u32>)> = process_problems(&items, &items, &thresholds())
-            .iter()
-            .map(|p| (p.kind, p.pid))
-            .collect();
+        let kinds: Vec<(&str, Option<u32>)> =
+            process_problems(&items, &items, &BTreeSet::new(), &thresholds())
+                .iter()
+                .map(|p| (p.kind, p.pid))
+                .collect();
         assert_eq!(kinds, vec![("idle", Some(2)), ("stdin-reader", Some(3))]);
     }
 
@@ -317,7 +332,7 @@ mod tests {
             named_observed(11, 10, "pwsh.exe", 3_000),
             named_observed(12, 11, "nemora_render.exe", 60),
         ];
-        let problems = process_problems(&observed, &observed, &thresholds());
+        let problems = process_problems(&observed, &observed, &BTreeSet::new(), &thresholds());
         assert!(problems.is_empty(), "{problems:?}");
     }
 
@@ -328,10 +343,46 @@ mod tests {
             named_observed(11, 10, "cmd.exe", 2_000),
             named_observed(12, 11, "timeout.exe", 2_500),
         ];
-        let problems = process_problems(&observed, &observed, &thresholds());
+        let problems = process_problems(&observed, &observed, &BTreeSet::new(), &thresholds());
         let pids: Vec<Option<u32>> = problems.iter().map(|p| p.pid).collect();
         assert_eq!(pids, vec![Some(10)]);
         assert_eq!(problems[0].kind, "idle");
+    }
+
+    #[test]
+    fn shell_waiting_on_a_gpu_lock_waiter_is_not_idle() {
+        // The shell's only child is the GPU-lock waiter, which has blocked for hours on the mutex.
+        let observed = [
+            named_observed(10, 1, "bash.exe", 3_000),
+            named_observed(11, 10, "gpu-run.ps1", 3_000),
+        ];
+        let waiters = BTreeSet::from([11]);
+        let problems = process_problems(&observed, &observed, &waiters, &thresholds());
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
+    fn gpu_lock_waiter_is_still_reported_by_the_queue_wait_rule() {
+        let now = 100_000;
+        let entries = vec![GpuEntry {
+            file: String::from("11.txt"),
+            pid: 11,
+            state: String::from("waiting"),
+            since_unix: Some(now - 31 * 60),
+            timeout_min: Some(20),
+            cwd: String::new(),
+            log: String::new(),
+            run: String::from("gpu-run.ps1"),
+            log_mtime_unix: None,
+        }];
+        let alive = |_: u32| true;
+        let observed = [
+            named_observed(10, 1, "bash.exe", 3_000),
+            named_observed(11, 10, "gpu-run.ps1", 3_000),
+        ];
+        let problems = gpu_problems(&entries, &alive, &observed, now, &thresholds());
+        let kinds: Vec<&str> = problems.iter().map(|p| p.kind).collect();
+        assert_eq!(kinds, vec!["gpu-waiting"]);
     }
 
     fn holder_entries(now: i64) -> Vec<GpuEntry> {

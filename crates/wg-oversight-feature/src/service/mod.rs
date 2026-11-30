@@ -245,7 +245,13 @@ pub fn sample(tracks_path: &Path, options: &Options, now: i64) -> Result<Sample,
         .collect();
     let disks = sample_disks();
     let thresholds: &Thresholds = &options.thresholds;
-    let mut problems = process_problems(&visible, &observed, thresholds);
+    // A live GPU-lock waiter is queued on purpose; its process tree is not idle for that reason.
+    let gpu_waiters: BTreeSet<u32> = entries
+        .iter()
+        .filter(|e| e.state == "waiting" && alive(e.pid))
+        .map(|e| e.pid)
+        .collect();
+    let mut problems = process_problems(&visible, &observed, &gpu_waiters, thresholds);
     problems.extend(gpu_problems(&entries, &alive, &observed, now, thresholds));
     problems.extend(machine.problems);
     problems.extend(disk_problems(&disks, thresholds));

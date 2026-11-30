@@ -133,8 +133,9 @@ fn row_delta(row: &ProcessRow, now: i64, previous: &Machine) -> f64 {
 }
 
 /// The machine's CPU and the processes busy with no owner, judged against `previous`. `agent` is
-/// the pids of the agent processes (their trees included) and `tasked` the pids a task owns; a
-/// busy process in neither, or any busy bare loop, is a hog. The idle process (pid 0) is not
+/// the pids of the agent processes (their trees included) and `tasked` the pids a task owns. A busy
+/// bare loop is a hog; a busy process outside the agent scope is never one, only a top consumer
+/// when the machine is saturated. The idle process (pid 0) is not
 /// work and is left out of every sum. With no `previous` sample, nothing is judged yet.
 #[must_use]
 pub fn machine_problems(
@@ -221,8 +222,13 @@ pub fn machine_problems(
                 .iter()
                 .take(TOP_CONSUMERS)
                 .map(|(row, delta)| {
+                    let in_scope = agent.contains(&row.pid)
+                        || agent_owned.contains(&row.pid)
+                        || tasked.contains(&row.pid);
                     let marker = if system.contains(&row.pid) {
                         " [system]"
+                    } else if !in_scope {
+                        " [outside scope]"
                     } else {
                         ""
                     };
@@ -280,10 +286,10 @@ pub fn machine_problems(
         if now - since < hog_secs {
             continue;
         }
-        let orphan = !agent.contains(&row.pid)
-            && !tasked.contains(&row.pid)
-            && !agent_owned.contains(&row.pid);
-        if orphan || is_bare_busy_loop(&row.command) {
+        // A hog is a bare busy loop, wherever it runs. Any other busy process with no task and no
+        // agent above it is the user's own software (a browser, a game) and is never a hog: it is
+        // outside the agent scope, so it can only appear among `cpu-saturated`'s top consumers.
+        if is_bare_busy_loop(&row.command) {
             let command = row.command.split_whitespace().collect::<Vec<_>>().join(" ");
             groups.entry(command).or_default().push((row.pid, pct));
         }
@@ -496,6 +502,77 @@ mod tests {
     }
 
     #[test]
+    fn a_busy_user_application_outside_the_agent_scope_is_never_a_hog() {
+        // Firefox's content process at a core for ten minutes, no task and no agent above it.
+        let command = r"C:\Program Files\Mozilla Firefox\firefox.exe -contentproc -childID 3";
+        let first = [row(50, "firefox.exe", command, 0.0)];
+        let second = [row(50, "firefox.exe", command, 600.0)];
+        let outcome = second_sample(&first, &second, &none(), &none(), 8);
+        assert!(
+            outcome.problems.iter().all(|p| p.kind != "cpu-hog"),
+            "{:?}",
+            outcome.problems
+        );
+    }
+
+    #[test]
+    fn a_bare_busy_loop_is_a_hog_even_outside_the_roots() {
+        let command = "powershell.exe -Command while(true){ }";
+        let first = [row(60, "powershell.exe", command, 0.0)];
+        let second = [row(60, "powershell.exe", command, 600.0)];
+        let outcome = second_sample(&first, &second, &none(), &none(), 8);
+        let hogs: Vec<&Problem> = outcome
+            .problems
+            .iter()
+            .filter(|p| p.kind == "cpu-hog")
+            .collect();
+        assert_eq!(hogs.len(), 1, "{:?}", outcome.problems);
+    }
+
+    #[test]
+    fn saturation_top_consumers_name_out_of_scope_processes_as_such() {
+        // Two cores, both busy: a user's browser and an agent-owned build.
+        let first = [
+            row(
+                70,
+                "firefox.exe",
+                r"C:\Program Files\Mozilla Firefox\firefox.exe",
+                0.0,
+            ),
+            row(71, "cargo.exe", "cargo test", 0.0),
+        ];
+        let second = [
+            row(
+                70,
+                "firefox.exe",
+                r"C:\Program Files\Mozilla Firefox\firefox.exe",
+                600.0,
+            ),
+            row(71, "cargo.exe", "cargo test", 600.0),
+        ];
+        let agent = BTreeSet::from([71]);
+        let outcome = second_sample(&first, &second, &agent, &none(), 2);
+        let saturated = outcome
+            .problems
+            .iter()
+            .find(|p| p.kind == "cpu-saturated")
+            .expect("saturation flagged");
+        assert!(
+            saturated
+                .message
+                .contains("firefox.exe (70) [outside scope]"),
+            "{}",
+            saturated.message
+        );
+        assert!(
+            saturated.message.contains("cargo.exe (71) 100%")
+                && !saturated.message.contains("cargo.exe (71) [outside scope]"),
+            "{}",
+            saturated.message
+        );
+    }
+
+    #[test]
     fn a_busy_process_owned_by_a_task_or_an_agent_is_not_a_hog() {
         let first = [
             row(40, "cargo.exe", "cargo test", 0.0),
@@ -593,7 +670,8 @@ mod tests {
             outcome.problems
         );
 
-        // The same busy process with no agent above it is an orphan hog.
+        // The same busy process with no agent above it and no root in its command line is outside
+        // the agent scope: it is the user's own software, never a hog.
         let orphan_first = [row(
             27008,
             "python.exe",
@@ -608,7 +686,7 @@ mod tests {
         )];
         let orphan = second_sample(&orphan_first, &orphan_second, &none(), &none(), 8);
         assert!(
-            orphan.problems.iter().any(|p| p.kind == "cpu-hog"),
+            orphan.problems.iter().all(|p| p.kind != "cpu-hog"),
             "{:?}",
             orphan.problems
         );

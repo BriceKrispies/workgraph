@@ -15,3 +15,8 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
+
+# Test binaries run optimised. Debug assertions and overflow checks stay on (they are inherited from
+# the dev profile), so only the speed of the code under test changes; the test budget depends on it.
+[profile.test]
+opt-level = 1

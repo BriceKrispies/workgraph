@@ -85,9 +85,13 @@ Modes: `validate`, `check`, `diff`, `record`, `coverage`, plus `dbdump`, `mcp-re
 `replay-http`.
 
 ```sh
-wg-conformance check --rust "target/debug/workgraph" --jobs 8 \
+wg-conformance check --rust "target/release/workgraph" --jobs 2 \
   --scenarios tests/conformance/scenarios --golden tests/conformance/golden
 ```
+
+The gate runs this against the release build (`cargo build --release --workspace --bins`), because a
+debug `workgraph` starts about five times slower and the corpus is mostly process starts. Its `--jobs`
+follows `RUST_TEST_THREADS` when that is set.
 
 `--python` is optional and only used by `diff` and `record`. `tools/conformance_budget.py` picks
 which scenarios to keep under the budget from a `check` report.

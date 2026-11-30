@@ -10,6 +10,10 @@ description = "the oversight feature: live agent processes, stuck shells, the GP
 [lints]
 workspace = true
 
+[lib]
+# No doc examples: the doc-test run would only start rustdoc for zero tests.
+doctest = false
+
 [dependencies]
 wg-iface = { path = "../wg-iface" }
 wg-proc = { path = "../wg-proc" }

@@ -80,7 +80,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765
@@ -185,7 +185,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765
@@ -353,7 +353,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765
@@ -458,7 +458,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765
@@ -563,7 +563,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765
@@ -668,7 +668,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 9000
@@ -878,7 +878,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765
@@ -983,7 +983,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [
           "192.168.0.0/16"
@@ -1090,7 +1090,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765
@@ -1244,7 +1244,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765

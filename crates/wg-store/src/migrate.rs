@@ -3,6 +3,10 @@
 //! module runs them in one write transaction (SQLite DDL is transactional, so a failed revision
 //! leaves the database as it was). A revision's data step reads and writes rows around its DDL.
 
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::Duration;
+
 use rusqlite::params;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -69,11 +73,33 @@ fn data_statements(
 
 impl Store {
     /// `PRAGMA integrity_check`: `"ok"`, or the first problem SQLite reports (`workgraph doctor`).
-    pub fn integrity_check(&mut self) -> Result<String, WgError> {
+    /// The scan reads the whole file, so it is interrupted once `bound` has passed: `Ok(None)`
+    /// means it did not finish in time. Nothing is written either way.
+    pub fn integrity_check_within(&mut self, bound: Duration) -> Result<Option<String>, WgError> {
         self.read(|session| {
-            db!(session
-                .conn
-                .query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0)))
+            let handle = session.conn.get_interrupt_handle();
+            let (done, finished) = std::sync::mpsc::channel::<()>();
+            let timed_out = std::sync::atomic::AtomicBool::new(false);
+            let timed_out_ref = &timed_out;
+            let result = std::thread::scope(|scope| {
+                scope.spawn(move || {
+                    if finished.recv_timeout(bound) == Err(RecvTimeoutError::Timeout) {
+                        timed_out_ref.store(true, Ordering::SeqCst);
+                        handle.interrupt();
+                    }
+                });
+                let result = db!(session
+                    .conn
+                    .query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0)));
+                // Releases the timer, which otherwise waits out the bound.
+                let _ = done.send(());
+                result
+            });
+            match result {
+                Ok(verdict) => Ok(Some(verdict)),
+                Err(_) if timed_out.load(Ordering::SeqCst) => Ok(None),
+                Err(err) => Err(err),
+            }
         })
     }
 

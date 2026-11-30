@@ -79,7 +79,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765
@@ -187,7 +187,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765
@@ -296,7 +296,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765
@@ -405,7 +405,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765
@@ -513,7 +513,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765
@@ -622,7 +622,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765
@@ -731,7 +731,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765
@@ -889,7 +889,7 @@
       "server": {
         "allow_non_loopback": false,
         "host": "127.0.0.1",
-        "lan": true,
+        "lan": false,
         "lan_address": null,
         "lan_networks": [],
         "port": 8765

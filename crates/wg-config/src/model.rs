@@ -140,7 +140,7 @@ fn server() -> Model {
             ),
             def("port", int(Some(1), Some(65535)), json!(8765)),
             def("allow_non_loopback", Schema::Bool, json!(false)),
-            def("lan", Schema::Bool, json!(true)),
+            def("lan", Schema::Bool, json!(false)),
             def("lan_address", nullable(Schema::Str), Value::Null),
             def("lan_networks", Schema::Networks, json!([])),
         ],

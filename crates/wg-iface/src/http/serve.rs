@@ -34,7 +34,7 @@ impl Settings {
             allow_non_loopback: field("allow_non_loopback")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
-            lan: field("lan").and_then(Value::as_bool).unwrap_or(true),
+            lan: field("lan").and_then(Value::as_bool).unwrap_or(false),
             lan_address: field("lan_address")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
@@ -63,6 +63,7 @@ pub fn bind_refusal(bind_host: &str, allowed: bool) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::http::lan::{LanPlan, lan_plan};
     use serde_json::json;
 
     #[test]
@@ -70,7 +71,14 @@ mod tests {
         let empty = Settings::from_config(&Map::new());
         assert_eq!(empty.host, "127.0.0.1");
         assert_eq!(empty.port, 8765);
-        assert!(empty.lan && !empty.allow_non_loopback);
+        // Loopback only by default: the local-network listener is an explicit opt-in (WG-5947).
+        assert!(!empty.lan && !empty.allow_non_loopback);
+        assert_eq!(
+            lan_plan(empty.lan, &empty.host, None, || panic!(
+                "detection must not run"
+            )),
+            LanPlan::Off
+        );
         let config = json!({"server": {"host": "localhost", "port": 9000, "lan": false,
             "lan_address": "10.0.0.2", "lan_networks": ["10.0.0.0/8"]}});
         let read = Settings::from_config(config.as_object().unwrap_or(&Map::new()));

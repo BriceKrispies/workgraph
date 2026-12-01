@@ -76,6 +76,7 @@ erDiagram
 | `agent_sessions`, `session_bindings`, `subagent_runs`, `agent_internal_tasks`, `hook_events`, `tool_events` | Claude Code lifecycle telemetry (redacted). |
 | `subagent_runs` (transcript columns) | `requested_model` (sidecar alias), `model` (model that ran), `usage` (summed per message id), `telemetry` (turns, tool counts and errors, markers, versions), `task_id` (FK to `tasks`, `SET NULL`, set only when one task in scope matches the transcript's `Task-ID:`). Null until a transcript is read. |
 | `artifacts`, `reports`, `findings` | Files (prompts, logs, reports), retrospectives and failure findings. |
+| `task_metrics` | Numeric metrics a task records per round (`round`, `seq`, `metric`, `value`, `unit`, `source`, `recorded_at`). Append-only: a value recorded again for the same task, round and metric is a new row, and the newest row is the current value. Written by `task metrics record` and the `task_metrics_record` tool; read by `task metrics series` and analytics. Added by migration `0012`, which is Rust-only (no Python revision). |
 | `task_fts` | SQLite FTS5 index over task text, comments, tags and classification summaries. |
 
 ## Task versus attempt state
@@ -126,7 +127,7 @@ Schema changes are numbered migrations in `crates/wg-store`.
 `workgraph init` (and every process start) upgrades the database; `workgraph doctor` reports the
 revision. The FTS5 table and event-immutability triggers are created by raw SQL in `0001`.
 
-`0008` creates `external_items` and `task_links`. `0009` copies each `tasks.external_refs` entry into a
+`0008` creates `external_items` and `task_links`. `0012` creates `task_metrics` (see the key entities table); it has no Python revision, so the Python-written golden dumps stop at `0011`. `0009` copies each `tasks.external_refs` entry into a
 `task_links` row (`kind = external_ref`, `sources = ["migrated"]`, `created_by = system:migration`, deduplicated by
 `system:id`) and then drops the column. Its downgrade deletes the `external_ref` rows and re-adds the column with empty
 lists.

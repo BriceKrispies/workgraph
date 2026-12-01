@@ -39,13 +39,13 @@ fn links(statements: &[wg_rows::Statement]) -> Vec<(String, String)> {
 }
 
 #[test]
-fn revisions_chain_from_0001_to_0011() -> TestResult {
-    assert_eq!(REVISIONS.len(), 11);
+fn revisions_chain_from_0001_to_0012() -> TestResult {
+    assert_eq!(REVISIONS.len(), 12);
     assert_eq!(REVISIONS[0].down, None);
     for pair in REVISIONS.windows(2) {
         assert_eq!(pair[1].down, Some(pair[0].id), "down of {}", pair[1].id);
     }
-    assert_eq!(head_revision(), Some("0011"));
+    assert_eq!(head_revision(), Some("0012"));
     let data: Vec<&str> = REVISIONS
         .iter()
         .filter(|revision| revision.data.is_some())
@@ -67,9 +67,10 @@ fn every_revision_has_statements_and_a_path_from_the_one_before() -> TestResult 
     let path = upgrade_path(Some("0008"), "head")?;
     assert_eq!(
         path.iter().map(|r| r.id).collect::<Vec<_>>(),
-        ["0009", "0010", "0011"]
+        ["0009", "0010", "0011", "0012"]
     );
-    assert!(upgrade_path(Some("0011"), "head")?.is_empty());
+    assert_eq!(upgrade_path(Some("0011"), "head")?.len(), 1);
+    assert!(upgrade_path(Some("0012"), "head")?.is_empty());
     assert!(upgrade_path(Some("0005"), "0003").is_err());
     Ok(())
 }

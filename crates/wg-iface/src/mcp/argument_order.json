@@ -272,6 +272,21 @@
    "task",
    "workspace"
   ],
+  "task_metrics_record": [
+   "task",
+   "round",
+   "seq",
+   "values",
+   "source",
+   "workspace"
+  ],
+  "task_metrics_series": [
+   "parent",
+   "tag",
+   "tasks",
+   "metric",
+   "workspace"
+  ],
   "task_get_history": [
    "task",
    "limit",

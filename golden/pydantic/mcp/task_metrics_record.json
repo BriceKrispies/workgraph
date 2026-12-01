@@ -1,0 +1,241 @@
+{
+  "base": {
+    "round": "r1",
+    "seq": 1,
+    "task": "WG-1",
+    "values": {
+      "judge": 3.5
+    }
+  },
+  "cases": [
+    {
+      "id": "base",
+      "input": {
+        "round": "r1",
+        "seq": 1,
+        "task": "WG-1",
+        "values": {
+          "judge": 3.5
+        }
+      },
+      "output": {
+        "ok": {
+          "round": "r1",
+          "seq": 1,
+          "source": null,
+          "task": "WG-1",
+          "values": {
+            "judge": 3.5
+          },
+          "workspace": null
+        }
+      }
+    },
+    {
+      "id": "missing:task",
+      "input": {
+        "round": "r1",
+        "seq": 1,
+        "values": {
+          "judge": 3.5
+        }
+      },
+      "output": {
+        "errors": [
+          {
+            "input": {
+              "round": "r1",
+              "seq": 1,
+              "values": {
+                "judge": 3.5
+              }
+            },
+            "loc": [
+              "task"
+            ],
+            "msg": "Field required",
+            "type": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "missing:round",
+      "input": {
+        "seq": 1,
+        "task": "WG-1",
+        "values": {
+          "judge": 3.5
+        }
+      },
+      "output": {
+        "errors": [
+          {
+            "input": {
+              "seq": 1,
+              "task": "WG-1",
+              "values": {
+                "judge": 3.5
+              }
+            },
+            "loc": [
+              "round"
+            ],
+            "msg": "Field required",
+            "type": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "missing:seq",
+      "input": {
+        "round": "r1",
+        "task": "WG-1",
+        "values": {
+          "judge": 3.5
+        }
+      },
+      "output": {
+        "errors": [
+          {
+            "input": {
+              "round": "r1",
+              "task": "WG-1",
+              "values": {
+                "judge": 3.5
+              }
+            },
+            "loc": [
+              "seq"
+            ],
+            "msg": "Field required",
+            "type": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "missing:values",
+      "input": {
+        "round": "r1",
+        "seq": 1,
+        "task": "WG-1"
+      },
+      "output": {
+        "errors": [
+          {
+            "input": {
+              "round": "r1",
+              "seq": 1,
+              "task": "WG-1"
+            },
+            "loc": [
+              "values"
+            ],
+            "msg": "Field required",
+            "type": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wrong:seq:negative",
+      "input": {
+        "round": "r1",
+        "seq": -1,
+        "task": "WG-1",
+        "values": {
+          "judge": 3.5
+        }
+      },
+      "output": {
+        "errors": [
+          {
+            "ctx": {
+              "ge": 0
+            },
+            "input": -1,
+            "loc": [
+              "seq"
+            ],
+            "msg": "Input should be greater than or equal to 0",
+            "type": "greater_than_equal"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wrong:seq:str",
+      "input": {
+        "round": "r1",
+        "seq": "x",
+        "task": "WG-1",
+        "values": {
+          "judge": 3.5
+        }
+      },
+      "output": {
+        "errors": [
+          {
+            "input": "x",
+            "loc": [
+              "seq"
+            ],
+            "msg": "Input should be a valid integer, unable to parse string as an integer",
+            "type": "int_parsing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wrong:values:str",
+      "input": {
+        "round": "r1",
+        "seq": 1,
+        "task": "WG-1",
+        "values": "x"
+      },
+      "output": {
+        "errors": [
+          {
+            "input": "x",
+            "loc": [
+              "values"
+            ],
+            "msg": "Input should be a valid dictionary",
+            "type": "dict_type"
+          }
+        ]
+      }
+    },
+    {
+      "id": "min_length:round",
+      "input": {
+        "round": "",
+        "seq": 1,
+        "task": "WG-1",
+        "values": {
+          "judge": 3.5
+        }
+      },
+      "output": {
+        "errors": [
+          {
+            "ctx": {
+              "min_length": 1
+            },
+            "input": "",
+            "loc": [
+              "round"
+            ],
+            "msg": "String should have at least 1 character",
+            "type": "string_too_short"
+          }
+        ]
+      }
+    }
+  ],
+  "kind": "mcp",
+  "tool": "task_metrics_record"
+}

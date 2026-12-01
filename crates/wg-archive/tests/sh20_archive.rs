@@ -149,7 +149,7 @@ fn python_backup_restores_and_exports_the_same_records() -> TestResult {
     drop(open_at(&PathBuf::from(paths.database_file().as_str()))?);
     let report = backup::restore_backup(&paths, &golden("backup-v1.zip"), true, false, at()?)?;
     assert_eq!(report.manifest["format"], "workgraph-backup-v1");
-    assert_eq!(report.schema_after.as_deref(), Some("0011"));
+    assert_eq!(report.schema_after.as_deref(), Some("0012"));
     assert!(
         report
             .safety_copy
@@ -173,7 +173,7 @@ fn rust_backup_restores_into_another_home() -> TestResult {
     let mut store = open_at(&PathBuf::from(source.database_file().as_str()))?;
     let archive = dir.join("rust-backup.zip");
     let made = backup::create_backup(&source, &mut store, Some(&archive), false, at()?, "0.1.0")?;
-    assert_eq!(made.schema_revision.as_deref(), Some("0011"));
+    assert_eq!(made.schema_revision.as_deref(), Some("0012"));
     assert_eq!(made.stamp, "20261026T050735Z");
     drop(store);
 

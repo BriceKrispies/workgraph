@@ -26,6 +26,7 @@ wg-git-feature = { path = "../wg-git-feature" }
 wg-oversight-feature = { path = "../wg-oversight-feature" }
 wg-stacks-feature = { path = "../wg-stacks-feature" }
 wg-decisions = { path = "../wg-decisions" }
+wg-metrics = { path = "../wg-metrics" }
 wg-tasks-feature = { path = "../wg-tasks-feature" }
 wg-git = { path = "../wg-git" }
 wg-json = { path = "../wg-json" }

@@ -178,12 +178,38 @@ pub struct ReleasePlan {
 /// The refusal of an actor that does not hold the claim. It names the holder and the remedy: the
 /// claim and the report must come from the same actor, which the CLI sets with `--agent <name>` or
 /// `WORKGRAPH_AGENT` on both commands; the holder itself may act without `--agent`.
-pub fn holder_refusal(key: &str, holder: &str, action: &str) -> WgError {
-    WgError::permission_denied(format!(
-        "task {key} is claimed by {holder}, so only that actor can {action} it. Claim and report as \
-         the same actor: give both commands the same --agent <name> (or set WORKGRAPH_AGENT), or run \
-         as {holder} without --agent"
-    ))
+///
+/// When a human holds the claim and an agent asks to act on it, the claim was made by the CLI
+/// without `--agent` or `WORKGRAPH_AGENT`. The agent cannot change that itself, so the message says
+/// the human must release the claim and the agent must claim it again as itself.
+pub fn holder_refusal(key: &str, holder: &str, action: &str, caller: &str) -> WgError {
+    let mut message = format!(
+        concat!(
+            "task {key} is claimed by {holder}, so only that actor can {action} it. Claim and report as ",
+            "the same actor: give both commands the same --agent <name> (or set WORKGRAPH_AGENT), or run ",
+            "as {holder} without --agent"
+        ),
+        key = key,
+        holder = holder,
+        action = action
+    );
+    if holder.starts_with("human:") && caller.starts_with("agent:") {
+        let name = caller.trim_start_matches("agent:");
+        message.push_str(&format!(
+            concat!(
+                ". The claim was recorded as {holder} (a CLI claim made without --agent or ",
+                "WORKGRAPH_AGENT), so {caller} cannot {action} it. Ask the human to run ",
+                "`workgraph task release {key}`, then claim it as {caller}: with task_claim over MCP, ",
+                "or with `WORKGRAPH_AGENT={name} workgraph task claim {key}`"
+            ),
+            holder = holder,
+            caller = caller,
+            action = action,
+            key = key,
+            name = name
+        ));
+    }
+    WgError::permission_denied(message)
 }
 
 /// The release decision of `release`. Only the holder, or an admin, may release a claim.
@@ -202,7 +228,12 @@ pub fn plan_release(
         && holder != caller.actor
         && !caller.is_admin
     {
-        return Err(holder_refusal(&task.key.to_string(), holder, "release"));
+        return Err(holder_refusal(
+            &task.key.to_string(),
+            holder,
+            "release",
+            caller.actor,
+        ));
     }
     check_task_transition(task.status, TaskStatus::Ready, false, false)?;
     Ok(ReleasePlan {
@@ -258,7 +289,12 @@ pub fn plan_complete(
         && !caller.actor.starts_with(SYSTEM_ACTOR_PREFIX)
         && !caller.is_admin
     {
-        return Err(holder_refusal(&task.key.to_string(), holder, "report on"));
+        return Err(holder_refusal(
+            &task.key.to_string(),
+            holder,
+            "report on",
+            caller.actor,
+        ));
     }
     let target = if has_checks {
         TaskStatus::AwaitingVerification

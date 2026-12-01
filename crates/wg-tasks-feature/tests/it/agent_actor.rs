@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use wg_registry_feature::service::registry::workspace_create;
-use wg_runtime::{App, human_context};
+use wg_runtime::{App, agent_context, human_context};
 use wg_tasks_feature::cli::{GROUP, agent_actor};
 use wg_tasks_feature::service;
 
@@ -126,7 +126,7 @@ fn the_report_commands_and_claim_read_the_agent_variable() -> TestResult {
     // contract names it for; the variable is set through the contract, not the process
     // environment, so the test does not race other tests.
     let task = (GROUP.command)();
-    for command in ["claim", "result", "complete", "progress"] {
+    for command in ["claim", "result", "complete", "progress", "comment"] {
         let sub = task
             .find_subcommand(command)
             .ok_or_else(|| format!("task {command} is missing"))?;
@@ -140,6 +140,42 @@ fn the_report_commands_and_claim_read_the_agent_variable() -> TestResult {
             "task {command}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_claim_made_without_an_agent_is_refused_to_an_mcp_agent_with_the_remedy() -> TestResult {
+    // The CLI claim with no --agent and no WORKGRAPH_AGENT is the human's. The MCP session of the
+    // agent that then reports is refused, and the message names the claimant and the fix.
+    let mut app = app("cli_claim_mcp_report")?;
+    let human = human_context(None)?;
+    let key = ready_task(&mut app, &human)?;
+    service::task_claim(&mut app, &human, None, &key, &claim_body(None))?;
+
+    let mcp = agent_context("claude-code", None)?;
+    let Err(refused) = service::task_result(&mut app, &mcp, None, &key, &result_body()) else {
+        return Err("an MCP agent must not report a claim the human made".into());
+    };
+    assert!(
+        refused.message.contains("claimed by human:"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        refused.message.contains("task release WG-1"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        refused.message.contains("task_claim"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        refused.message.contains("claude-code"),
+        "{}",
+        refused.message
+    );
     Ok(())
 }
 

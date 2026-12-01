@@ -33,7 +33,7 @@
       "index": 4,
       "kind": "cli",
       "exit": 0,
-      "stdout": "{\n  \"config_dir\": \"<home>\\\\config\",\n  \"data_dir\": \"<home>\\\\data\",\n  \"database\": \"<home>\\\\data\\\\workgraph.db\",\n  \"schema_revision\": \"0011\",\n  \"workspace_created\": null,\n  \"default_workspace\": null\n}\n",
+      "stdout": "{\n  \"config_dir\": \"<home>\\\\config\",\n  \"data_dir\": \"<home>\\\\data\",\n  \"database\": \"<home>\\\\data\\\\workgraph.db\",\n  \"schema_revision\": \"0012\",\n  \"workspace_created\": null,\n  \"default_workspace\": null\n}\n",
       "stderr": ""
     },
     {

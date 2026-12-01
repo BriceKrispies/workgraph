@@ -7,7 +7,7 @@
     {"assert": {"file": "data/workgraph.db", "exists": true}},
     {"assert": {"file": "config/config.toml", "exists": false}},
     {"cli": ["init", "--no-workspace"], "json": true},
-    {"assert": {"json": {"path": "/schema_revision", "equals": "0011"}}},
+    {"assert": {"json": {"path": "/schema_revision", "equals": "0012"}}},
     {"assert": {"json": {"path": "/workspace_created", "equals": null}}},
     {"cli": ["workspace", "list", "--all"], "json": true},
     {"assert": {"json": {"path": "", "equals": []}}}

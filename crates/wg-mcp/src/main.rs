@@ -14,6 +14,7 @@ use wg_types::WgError;
 static FEATURES: &[&wg_runtime::Feature] = &[
     &wg_tasks_feature::FEATURE,
     &wg_decisions::FEATURE,
+    &wg_metrics::FEATURE,
     &wg_registry_feature::FEATURE,
     &wg_automation_feature::FEATURE,
     &wg_git_feature::FEATURE,

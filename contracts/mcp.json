@@ -3413,6 +3413,160 @@
       }
     },
     {
+      "description": "Record numeric metrics for one round against a task (judge scores, timings, GPU milliseconds). Each metric is stored as its own row. Recording the same task, round and metric again replaces the current value and keeps the earlier one as history. Values must be numbers.",
+      "input_schema": {
+        "properties": {
+          "round": {
+            "description": "Round label, for example r3.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Round",
+            "type": "string"
+          },
+          "seq": {
+            "description": "The round's sequence number; the series orders its columns by it.",
+            "minimum": 0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Where the values came from.",
+            "title": "Source"
+          },
+          "task": {
+            "description": "Task key, such as WG-12, or a UUID.",
+            "title": "Task",
+            "type": "string"
+          },
+          "values": {
+            "description": "Flat object mapping metric id to a number, or to {\"value\", \"unit\"}.",
+            "title": "Values",
+            "type": "object"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Workspace slug or id; omit for the default workspace",
+            "title": "Workspace"
+          }
+        },
+        "required": [
+          "task",
+          "round",
+          "seq",
+          "values"
+        ],
+        "title": "task_metrics_recordArguments",
+        "type": "object"
+      },
+      "name": "task_metrics_record",
+      "output_schema": {
+        "additionalProperties": true,
+        "title": "task_metrics_recordDictOutput",
+        "type": "object"
+      }
+    },
+    {
+      "description": "Series of recorded metrics across rounds for the tasks of a parent, a tag or named tasks: one column per round in sequence order, one row per metric, and the change from the previous round. metric is a glob such as gpu_ms.*.",
+      "input_schema": {
+        "properties": {
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only metrics whose name matches this glob.",
+            "title": "Metric"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Read the children of this task, by key or UUID.",
+            "title": "Parent"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Read the tasks that carry this tag.",
+            "title": "Tag"
+          },
+          "tasks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Tasks to read, by key or UUID.",
+            "title": "Tasks"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Workspace slug or id; omit for the default workspace",
+            "title": "Workspace"
+          }
+        },
+        "title": "task_metrics_seriesArguments",
+        "type": "object"
+      },
+      "name": "task_metrics_series",
+      "output_schema": {
+        "additionalProperties": true,
+        "title": "task_metrics_seriesDictOutput",
+        "type": "object"
+      }
+    },
+    {
       "description": "Move backlog tasks whose dependencies are all accepted to ready, in one step. Skips tasks with children and tasks tagged parked. A scope is required: give tags or project, or all=true for every backlog task in the workspace (all cannot be combined with tags or project). dry_run lists the keys that would move, and per-project counts, without changing anything.",
       "input_schema": {
         "properties": {

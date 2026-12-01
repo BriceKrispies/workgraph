@@ -76,14 +76,16 @@ fn tool_output(record: &Json) -> Option<(String, Json)> {
     Some((tool, serde_json::from_str(body).ok()?))
 }
 
-/// The decision, automation, registry and oversight tools: their output shapes are the features'
-/// (`wg_decisions::spec::shapes`, `wg_automation_feature::spec::shapes`,
+/// The decision, metrics, automation, registry and oversight tools: their output shapes are the
+/// features' (`wg_decisions::spec::shapes`, `wg_metrics::spec`, `wg_automation_feature::spec::shapes`,
 /// `wg_registry_feature::spec::shapes`, `wg_oversight_feature::spec::view`), not this catalog's,
 /// so the catalog checks leave them out (docs/rust-rewrite.md 4.16).
-const FEATURE_SHAPED: [&str; 14] = [
+const FEATURE_SHAPED: [&str; 16] = [
     "task_request_decision",
     "decision_list",
     "task_decisions",
+    "task_metrics_record",
+    "task_metrics_series",
     "automation_list",
     "automation_trigger",
     "workspace_list",
@@ -105,7 +107,7 @@ fn every_tool_has_exactly_one_output_shape() {
         .map(|tool| tool["name"].as_str().expect("name").to_string())
         .collect();
     let shaped: BTreeSet<String> = tools_with_shape().map(str::to_string).collect();
-    assert_eq!(tools.len(), 72);
+    assert_eq!(tools.len(), 74);
     let base: BTreeSet<String> = tools
         .into_iter()
         .filter(|tool| !FEATURE_SHAPED.contains(&tool.as_str()))

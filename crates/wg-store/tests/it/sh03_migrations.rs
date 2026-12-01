@@ -41,7 +41,7 @@ fn dump_of(database: &Path) -> Result<Value, Box<dyn Error>> {
 
 /// The `schema` section of the Python-written head dump.
 fn python_head_schema() -> Result<Value, Box<dyn Error>> {
-    let text = std::fs::read(root().join("golden/db/dump/rev-0011.json"))?;
+    let text = std::fs::read(root().join("golden/db/dump/rev-0012.json"))?;
     let dump: Value = serde_json::from_slice(&text)?;
     Ok(dump["schema"].clone())
 }
@@ -73,7 +73,7 @@ fn every_fixture_migrates_to_head_with_the_python_schema() -> TestResult {
         assert_eq!(store.current_revision()?.as_deref(), head_revision());
         assert!(store.is_up_to_date()?);
         drop(store);
-        let after = (revision.parse::<u32>()? + 1..=11)
+        let after = (revision.parse::<u32>()? + 1..=12)
             .map(|n| format!("{n:04}"))
             .collect::<Vec<_>>();
         assert_eq!(ran, after, "revisions run from {revision}");
@@ -85,13 +85,13 @@ fn every_fixture_migrates_to_head_with_the_python_schema() -> TestResult {
 }
 
 #[test]
-fn head_fixture_is_untouched_by_upgrade() -> TestResult {
+fn last_python_fixture_upgrades_only_to_the_rust_head() -> TestResult {
     let dir = scratch("untouched");
     let path = copy_fixture("0011", &dir)?;
     let mut store = Store::open(&Location::File(path.clone()))?;
-    assert!(store.upgrade("head")?.is_empty());
+    assert_eq!(store.upgrade("head")?, ["0012"]);
     drop(store);
-    let golden = std::fs::read(root().join("golden/db/dump/rev-0011.json"))?;
+    let golden = std::fs::read(root().join("golden/db/dump/rev-0012.json"))?;
     assert_eq!(canonical_dump(&path)?, golden);
     std::fs::remove_dir_all(&dir)?;
     Ok(())

@@ -44,6 +44,8 @@ task_add_comment
 task_request_decision
 decision_list
 task_decisions
+task_metrics_record
+task_metrics_series
 task_get_history
 task_get_attempts
 task_link_repository

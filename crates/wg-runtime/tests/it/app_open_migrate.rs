@@ -11,8 +11,8 @@ use wg_types::{ErrorCode, WgError};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The head revision (`schema-0011`, the last of the migration chain).
-const HEAD: &str = "0011";
+/// The head revision (`0012`, the last of the migration chain: the Rust-only `task_metrics` table).
+const HEAD: &str = "0012";
 
 /// A fresh scratch directory for one test.
 fn scratch(name: &str) -> Result<PathBuf, Box<dyn Error>> {

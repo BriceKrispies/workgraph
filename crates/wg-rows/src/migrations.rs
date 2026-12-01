@@ -128,6 +128,12 @@ pub const REVISIONS: &[Revision] = &[
         ddl: include_str!("../ddl/0011.sql"),
         data: None,
     },
+    Revision {
+        id: "0012",
+        down: Some("0011"),
+        ddl: include_str!("../ddl/0012.sql"),
+        data: None,
+    },
 ];
 
 /// Splits a DDL file into statements: blocks between `----` lines, comment-only blocks dropped.

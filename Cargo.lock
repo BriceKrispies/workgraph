@@ -2400,6 +2400,7 @@ dependencies = [
  "wg-jobs-feature",
  "wg-json",
  "wg-mcp",
+ "wg-metrics",
  "wg-model",
  "wg-net",
  "wg-oversight-feature",
@@ -2796,6 +2797,7 @@ dependencies = [
  "wg-git-feature",
  "wg-iface",
  "wg-json",
+ "wg-metrics",
  "wg-model",
  "wg-oversight-feature",
  "wg-registry",
@@ -2807,6 +2809,24 @@ dependencies = [
  "wg-types",
  "wg-validate",
  "wg-wire",
+]
+
+[[package]]
+name = "wg-metrics"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "serde_json",
+ "wg-iface",
+ "wg-json",
+ "wg-model",
+ "wg-registry",
+ "wg-registry-feature",
+ "wg-rows",
+ "wg-runtime",
+ "wg-store",
+ "wg-tasks-feature",
+ "wg-types",
 ]
 
 [[package]]
@@ -3121,6 +3141,7 @@ dependencies = [
  "wg-iface",
  "wg-jobs",
  "wg-json",
+ "wg-metrics",
  "wg-model",
  "wg-registry",
  "wg-registry-feature",

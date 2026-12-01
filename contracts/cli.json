@@ -7323,6 +7323,21 @@
           "required": false,
           "secondary_opts": [],
           "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": "WORKGRAPH_AGENT",
+          "help": "Agent that comments on the task.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--agent"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
         }
       ]
     },

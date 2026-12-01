@@ -153,6 +153,13 @@ Any standards-compliant client that launches stdio servers can use the block pri
 
 HTTP-capable clients connect to `http://127.0.0.1:8765/mcp/` with the bearer token header.
 
+The actor is the agent, not the human who runs the client. A `task_claim` over MCP records the claim as
+`agent:<name>`, and the agent's own `task_result`, `task_complete` and `task_progress` match it. A claim
+made from the CLI without `--agent` or `WORKGRAPH_AGENT` is recorded as the human (`human:<user>`), so an
+MCP report on it is refused with `permission_denied`. The refusal names the human holder and the fix: the
+human runs `workgraph task release REF`, and the agent claims the task again with `task_claim`, or with
+`WORKGRAPH_AGENT=<name> workgraph task claim REF` on the CLI. See [Acting as an agent](cli.md#acting-as-an-agent).
+
 ## A typical agent session
 
 1. `task_get_ready` - pick the highest-priority unblocked task.

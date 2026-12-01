@@ -312,7 +312,8 @@ fn run(state: &mut CliState, path: &[String], m: &ArgMatches) -> Result<(), CliF
         Some("comment") => {
             let body = comment_body(m);
             let reference = option_text(m, "ref").unwrap_or_default();
-            let out = service::task_comment(state.app()?, &context, ws, &reference, &body)?;
+            let actor = agent_actor(option_text(m, "--agent").as_deref(), &context)?;
+            let out = service::task_comment(state.app()?, &actor, ws, &reference, &body)?;
             state.emit(&out, Some(&|c| note_line(c, "comment added")))
         }
         Some("contract-check") => {

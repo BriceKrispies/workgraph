@@ -173,6 +173,7 @@ fn run(state: &mut CliState, path: &[String], m: &ArgMatches) -> Result<(), CliF
             state.emit(&out, Some(&|c| created_line(c, &out)))
         }
         Some("intake") => intake(state, &context, ws, path, m),
+        Some("metrics") => wg_metrics::cli::run(state, ws, path, m),
         Some("list") => {
             let body = list_body(m)?;
             let out = service::task_list(state.app()?, &context, ws, &body)?;

@@ -1,0 +1,57 @@
+{
+  "base": {},
+  "cases": [
+    {
+      "id": "base",
+      "input": {},
+      "output": {
+        "ok": {
+          "metric": null,
+          "parent": null,
+          "tag": null,
+          "tasks": null,
+          "workspace": null
+        }
+      }
+    },
+    {
+      "id": "parent:metric",
+      "input": {
+        "parent": "WG-1",
+        "metric": "gpu_ms.*"
+      },
+      "output": {
+        "ok": {
+          "metric": "gpu_ms.*",
+          "parent": "WG-1",
+          "tag": null,
+          "tasks": null,
+          "workspace": null
+        }
+      }
+    },
+    {
+      "id": "tasks:list",
+      "input": {
+        "tasks": [
+          "WG-1",
+          "WG-2"
+        ]
+      },
+      "output": {
+        "ok": {
+          "metric": null,
+          "parent": null,
+          "tag": null,
+          "tasks": [
+            "WG-1",
+            "WG-2"
+          ],
+          "workspace": null
+        }
+      }
+    }
+  ],
+  "kind": "mcp",
+  "tool": "task_metrics_series"
+}

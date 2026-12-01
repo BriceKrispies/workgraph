@@ -8579,6 +8579,171 @@
       ]
     },
     {
+      "command": "workgraph task metrics record",
+      "params": [
+        {
+          "default": null,
+          "help": "Task to record against: a key such as WG-12, or a UUID.",
+          "kind": "argument",
+          "name": "ref",
+          "nargs": 1,
+          "required": true,
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "The round the values belong to, for example r3. Required.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--round"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "The round's sequence number; the series orders its columns by it. Required.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--seq"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Flat JSON object of metric id to a number, or to {\"value\": n, \"unit\": u}; @PATH reads it from a file. Required.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--values"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Where the values came from, kept with each value.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--source"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": "WORKGRAPH_WORKSPACE",
+          "help": "Workspace to act in. Defaults to WORKGRAPH_WORKSPACE, then the default workspace.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--workspace",
+            "-w"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        }
+      ]
+    },
+    {
+      "command": "workgraph task metrics series",
+      "params": [
+        {
+          "default": null,
+          "help": "Tasks to read: keys such as WG-12, or UUIDs. Give these, --parent or --tag.",
+          "kind": "argument",
+          "name": "refs",
+          "nargs": -1,
+          "required": false,
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Read the children of this task, by key or UUID.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--parent"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Read the tasks that carry this tag.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--tag"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Only metrics whose name matches this glob, such as gpu_ms.*.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--metric"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": "WORKGRAPH_WORKSPACE",
+          "help": "Workspace to act in. Defaults to WORKGRAPH_WORKSPACE, then the default workspace.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--workspace",
+            "-w"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        }
+      ]
+    },
+    {
       "command": "workgraph task progress",
       "params": [
         {
@@ -10306,7 +10471,7 @@
       ]
     }
   ],
-  "leaf_count": 199,
+  "leaf_count": 201,
   "root_options": [
     {
       "choices": null,

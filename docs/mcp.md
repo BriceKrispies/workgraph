@@ -44,7 +44,7 @@ dimensions and typed filters.
 `classification_get`, `classification_request`, `analytics_query`, `analytics_report`, `analytics_subagents`, `analytics_agent_time`, `analytics_bottlenecks`,
 `automation_list`, `automation_trigger`, `stack_get`, `stack_list`, `stack_history`, `experiment_list`,
 `experiment_get`, `experiment_report`, `experiment_predict`, `task_contract_check`, `task_request_decision`,
-`decision_list`, `task_decisions`, `oversight_ps`.
+`decision_list`, `task_decisions`, `task_metrics_record`, `task_metrics_series`, `oversight_ps`.
 
 `oversight_ps(idle_min, queue_min, log_idle_min, min_free_gb, roots, gpu_queue)` is the sample of `workgraph ps` (see [Oversight](cli.md#oversight-ps)): the agent processes with their idle time, the GPU-lock queue, the free disk and the problems flagged. It needs `workspace:read`.
 
@@ -53,6 +53,8 @@ dimensions and typed filters.
 It tags the task `needs-decision`. The user answers in the web UI or CLI; agents have no tool to answer.
 `task_decisions(task)` returns the task's decisions with the chosen option or free-text answer and note once given,
 and `decision_list(status, limit)` lists decisions (`open` by default) with their task. See [Decisions](api.md#decisions).
+
+`task_metrics_record(task, round, seq, values, source?)` stores numeric metrics for one round against a task: `values` is a flat object from metric id to a number, or to `{"value", "unit"}`, and a non-numeric value is refused. Recording the same task, round and metric again replaces the current value; the earlier one stays in `task_metrics` as history. `task_metrics_series(parent? | tag? | tasks?, metric?)` returns the same data as `workgraph task metrics series --json`: one column per round in `seq` order, one row per metric, the change from the previous round as `delta`, and `metric` as a glob such as `gpu_ms.*`. Recording needs `task:write` and reading needs `task:read`, as the other task tools do.
 
 `task_create` with `ready: true` is triaged by `tasks.intake_proposed`. With intake on, the task stays `proposed` whatever `ready` says, and the reply's `warning` says so and how a human promotes it (`task_intake` with `admit` and `ready`). With intake off, the task lands `ready` when the promote-ready rule would move it (no unaccepted dependency, not tagged `parked`) and lands in `backlog` with a `warning` naming the reason otherwise.
 `task_promote_ready` (with or without `dry_run`) lists the candidates it leaves out in `skipped` (a key-to-reason map),

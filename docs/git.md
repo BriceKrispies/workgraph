@@ -158,7 +158,7 @@ applicable verification checks.
   - **Full verification on the tip.** The parent task's `full` checks (workspace, project and
     repository scoped checks of the stack's repositories) run once, attributed to the parent task,
     with each repository's checks executing in its integration worktree at the current tip. The
-    run's events carry the stack id and the tip shas. A stack with no full checks passes without a run.
+    run's events carry the stack id and the tip shas. Every repository of the stack needs at least one full check that covers it (a workspace or project check, or one naming the repository). A stack with an uncovered repository is not verified: it returns to `integrating` with a reason naming the repository and the `workgraph verify config` command that adds a check, so `auto_accept` never lands it (WG-6243).
   - **Regression checks on the tip.** A required check in `baseline: "regression"` mode that fails on
     the tip passes the stack when each failure signature it reports also fails the same check on the
     stack's base. The base outcome comes from the most recent earlier run of the parent whose manifest

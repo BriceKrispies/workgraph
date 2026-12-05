@@ -313,8 +313,14 @@ pub fn killed_adoption(
 /// verification, and must have no attempt in an active status.
 pub fn adopt_check(task_key: &str, task: S, has_active_attempt: bool) -> Result<(), WgError> {
     if !matches!(task, S::Ready | S::Claimed | S::AwaitingVerification) {
+        // A proposed task is made ready by its own status change, which the hint names (WG-6243).
+        let hint = if task == S::Proposed {
+            format!("; run `workgraph task update {task_key} -s ready` to make it ready first")
+        } else {
+            String::new()
+        };
         return Err(WgError::validation(format!(
-            "task {task_key} is {task}; only a ready, claimed or awaiting_verification task can adopt a ref"
+            "task {task_key} is {task}; only a ready, claimed or awaiting_verification task can adopt a ref{hint}"
         )));
     }
     if has_active_attempt {

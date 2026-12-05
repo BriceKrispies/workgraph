@@ -37,7 +37,7 @@ use wg_tasks::transition::Change;
 use wg_types::{
     ErrorCode, Id, Permission, StackItemState, StackStatus, TaskStatus, WgError, parse_id,
 };
-use wg_verify::{ApplicableCheck, TaskScope, applicable_checks};
+use wg_verify::{ApplicableCheck, applicable_checks, stack_scope};
 
 use super::chain::Chain;
 use super::integrate::{dump_detail, record_conflict, settled};
@@ -155,20 +155,28 @@ pub fn verify_start(
         ))
     })?;
     let repos = repos_of(world, stack_id);
-    let scope = TaskScope {
-        workspace_id: parent.workspace_id,
-        task_id: parent.id,
-        project_ids: world
+    // The stack's own repositories count too: a parent task linked to no repository (an umbrella)
+    // would otherwise select no repository-scoped check for them (WG-6230).
+    let stack_repository_ids: Vec<Id> = repos
+        .iter()
+        .filter_map(|repo| Id::parse_str(&repo.repository_id).ok())
+        .collect();
+    let parent_repository_ids: Vec<Id> = world
+        .tasks
+        .repositories_of(parent.id)
+        .map(|row| row.repository_id)
+        .collect();
+    let scope = stack_scope(
+        parent.workspace_id,
+        parent.id,
+        world
             .tasks
             .projects_of(parent.id)
             .map(|row| row.project_id)
             .collect(),
-        repository_ids: world
-            .tasks
-            .repositories_of(parent.id)
-            .map(|row| row.repository_id)
-            .collect(),
-    };
+        &parent_repository_ids,
+        &stack_repository_ids,
+    );
     let checks = applicable_checks(configs, &scope)?
         .into_iter()
         .filter(|check| in_scope(&repos, &check.spec))

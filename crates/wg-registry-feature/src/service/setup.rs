@@ -30,8 +30,8 @@ use wg_rows::EventQuery;
 use wg_runtime::spec::RequestContext;
 use wg_runtime::spec::app::{config_failure, io_error};
 use wg_store::head_revision;
-use wg_types::{Id, WgError};
-use wg_verify::{CheckTier, TaskScope, applicable_checks};
+use wg_types::WgError;
+use wg_verify::repository_has_full_check;
 use wg_wire::convention::json_value;
 use wg_wire::dto::{agents as agents_dto, llm as llm_dto};
 
@@ -609,8 +609,8 @@ fn stacks_auto_accept(config: &Map<String, Json>) -> bool {
 }
 
 /// The repositories of each active workspace that no enabled full check covers, as
-/// `name (workspace slug)`. A check covers a repository when it has no repository of its own or
-/// names it by name or id, as a stack's verification does (WG-6243).
+/// `name (workspace slug)`. The coverage is the stack verifier's own selection for a stack of that
+/// repository alone (`wg_verify::repository_has_full_check`), so the doctor and a stack agree (WG-6243).
 fn unverified_repositories(app: &mut App) -> Result<Vec<String>, WgError> {
     let workspaces = app.runtime.store.read(|session| session.workspaces())?;
     let mut found = Vec::new();
@@ -625,19 +625,8 @@ fn unverified_repositories(app: &mut App) -> Result<Vec<String>, WgError> {
             ))
         })?;
         for repository in &repositories {
-            let scope = TaskScope {
-                workspace_id: workspace.id,
-                task_id: Id::nil(),
-                project_ids: Vec::new(),
-                repository_ids: vec![repository.id],
-            };
-            let covered = applicable_checks(&configs, &scope)?.iter().any(|check| {
-                check.spec.tier == CheckTier::Full
-                    && check.spec.repository.as_ref().is_none_or(|wanted| {
-                        *wanted == repository.name || *wanted == repository.id.to_string()
-                    })
-            });
-            if !covered {
+            if !repository_has_full_check(&configs, workspace.id, repository.id, &repository.name)?
+            {
                 found.push(format!("{} ({})", repository.name, workspace.slug));
             }
         }

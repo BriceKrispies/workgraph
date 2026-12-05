@@ -126,6 +126,9 @@ pub struct DoctorFacts {
     pub spooled_events: usize,
     /// The `events verify` result of each active workspace, when `--verify-events` was given.
     pub event_projections: Option<Vec<EventProjection>>,
+    /// The repositories no enabled full check covers, as `name (workspace)`, when stacks are
+    /// auto-accepted. Such a stack cannot verify, so it never lands (WG-6243).
+    pub unverified_repositories: Vec<String>,
 }
 
 /// `events verify` for one workspace: the counts and the keys of the tasks whose rows differ from
@@ -234,6 +237,19 @@ pub fn doctor_checks(facts: &DoctorFacts) -> Vec<Check> {
             "tree-sitter grammars",
             !facts.languages.is_empty(),
             facts.languages.join(", "),
+            "warning",
+        ),
+        check(
+            "stack full checks",
+            facts.unverified_repositories.is_empty(),
+            if facts.unverified_repositories.is_empty() {
+                "every repository has a full check".to_owned()
+            } else {
+                format!(
+                    "no full check for {}; stacks there cannot verify (add one with `workgraph verify config <name> --scope-type repository --scope <repository> --check <json>`)",
+                    facts.unverified_repositories.join(", ")
+                )
+            },
             "warning",
         ),
     ];

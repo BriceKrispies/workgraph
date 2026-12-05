@@ -205,6 +205,19 @@ pub fn verification_started(
         .finish(()))
 }
 
+/// A stack whose repositories have no full checks is not verified: it returns to `integrating`
+/// with the reason that names them, and no verification event is written.
+pub fn verification_unverifiable(
+    world: &TaskWorld,
+    stamp: &Stamp,
+    stack_id: Id,
+    reason: &str,
+) -> Result<Decision<()>, WgError> {
+    Ok(Chain::start(world, stamp)
+        .stack_status(stack_id, StackStatus::Integrating, reason)
+        .finish(()))
+}
+
 // ---------------------------------------------------------------- the verification job
 
 /// `StackVerifier._enqueue`: one `stack_verify` job keyed by the integration `tips` (and by

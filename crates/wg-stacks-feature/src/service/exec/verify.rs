@@ -8,7 +8,7 @@ use crate::spec::exec::verify::{
     EjectPlan, Plan, ReplayedMerge, Start, bisect_probe, eject_bisected, eject_manual, eject_plan,
     failed_on_base, manifest_entries, merge_sequence, probe_context, rebuild_apply, tip_context,
     verification_errored, verification_failed, verification_passed, verification_started,
-    verify_start,
+    verification_unverifiable, verify_start,
 };
 use crate::spec::exec::worktree::{IntegrationTarget, integration_target};
 use serde_json::{Value, json};
@@ -22,10 +22,10 @@ use wg_stacks::bisect::{
 use wg_stacks::rebuild::{RebuildTarget, rebuild_plan};
 use wg_stacks::regression::{BaseOutcomes, RunCheck, RunResult, errored_checks, regressions};
 use wg_stacks::verify::{
-    BaseVerdict, CACHE_SCAN_LIMIT, CachedRun, Errored, REASON_FULL_PASSED, REASON_NO_CHECKS,
-    REASON_NO_NEW_FAILURES, StackRepoBase, Stage, TipStep, baselines, bases, cached_outcomes,
-    error_tails, in_scope, is_cancellable_verify_job, judge_against_base, judge_tip,
-    missing_base_checks, pending_checks, with_base_run,
+    BaseVerdict, CACHE_SCAN_LIMIT, CachedRun, Errored, REASON_FULL_PASSED, REASON_NO_NEW_FAILURES,
+    StackRepoBase, Stage, TipStep, baselines, bases, cached_outcomes, error_tails, in_scope,
+    is_cancellable_verify_job, judge_against_base, judge_tip, missing_base_checks, pending_checks,
+    uncovered_repositories, unverifiable_reason, with_base_run,
 };
 use wg_types::{Id, VerificationStatus, WgError, parse_id};
 use wg_verify::{ApplicableCheck, CheckSpec};
@@ -112,8 +112,10 @@ impl Exec<'_> {
             |session| stack_world(session, stack_id),
             |world, stamp| verification_started(world, stamp, stack_id, &tree.tips, &names),
         )?;
-        if plan.checks.is_empty() {
-            return self.verified(context, stack_id, None, &tree.tips, REASON_NO_CHECKS, None);
+        let specs: Vec<&CheckSpec> = plan.checks.iter().map(|check| &check.spec).collect();
+        let uncovered = uncovered_repositories(&plan.repos, &specs);
+        if !uncovered.is_empty() {
+            return self.unverifiable(context, stack_id, &uncovered);
         }
         let keep = |check: &ApplicableCheck| in_scope(&plan.repos, &check.spec);
         let checkouts: BTreeMap<String, String> = tree
@@ -208,6 +210,27 @@ impl Exec<'_> {
             tree.targets.push(target);
         }
         Ok(Some(tree))
+    }
+
+    /// A stack whose repositories lack full checks cannot be verified: it returns to
+    /// `integrating` with a reason naming them, so it never verifies or lands.
+    fn unverifiable(
+        &mut self,
+        context: &RequestContext,
+        stack_id: Id,
+        repositories: &[String],
+    ) -> Result<Value, WgError> {
+        let reason = unverifiable_reason(repositories);
+        self.0.runtime.decide(
+            context,
+            |session| stack_world(session, stack_id),
+            |world, stamp| verification_unverifiable(world, stamp, stack_id, &reason),
+        )?;
+        Ok(json!({
+            "status": "unverifiable",
+            "repositories": repositories,
+            "reason": reason,
+        }))
     }
 
     /// `_verification_errored`.

@@ -83,16 +83,59 @@ pub fn create_plan<'a>(
                 .detail("parent", parent.key.to_string()),
         );
     }
-    let linked: std::collections::BTreeSet<Id> = world
-        .tasks
-        .task_repositories
-        .keys()
-        .filter(|(task_id, _)| {
-            *task_id == parent.id || children.iter().any(|child| child.id == *task_id)
-        })
-        .map(|(_, repository_id)| *repository_id)
+    // The stack's repositories: those the parent is linked to, or, for an umbrella linked to none,
+    // those its children are linked to. Only children linked to one of them join the stack, so an
+    // umbrella's children in other repositories (or in none) are not stacked (WG-6243).
+    // Only registered repositories count: a link to one that is not registered stacks nothing.
+    let linked_to = |task_id: Id| -> std::collections::BTreeSet<Id> {
+        world
+            .tasks
+            .task_repositories
+            .keys()
+            .filter(|(linked_task, repository_id)| {
+                *linked_task == task_id && world.tasks.registry.repository(*repository_id).is_some()
+            })
+            .map(|(_, repository_id)| *repository_id)
+            .collect()
+    };
+    let parent_repositories = linked_to(parent.id);
+    let child_repositories: Vec<(Id, std::collections::BTreeSet<Id>)> = children
+        .iter()
+        .map(|child| (child.id, linked_to(child.id)))
         .collect();
-    let mut repositories: Vec<&Repository> = linked
+    let stack_repositories: std::collections::BTreeSet<Id> = if parent_repositories.is_empty() {
+        child_repositories
+            .iter()
+            .flat_map(|(_, repositories)| repositories.iter().copied())
+            .collect()
+    } else {
+        parent_repositories
+    };
+    if stack_repositories.is_empty() {
+        return Err(WgError::validation(format!(
+            "{} and its children are not linked to any repository",
+            parent.key
+        ))
+        .detail("parent", parent.key.to_string()));
+    }
+    children.retain(|child| {
+        child_repositories
+            .iter()
+            .find(|(id, _)| *id == child.id)
+            .is_some_and(|(_, repositories)| {
+                repositories
+                    .iter()
+                    .any(|repository| stack_repositories.contains(repository))
+            })
+    });
+    if children.is_empty() {
+        return Err(WgError::validation(format!(
+            "{} has no child linked to its repositories to stack",
+            parent.key
+        ))
+        .detail("parent", parent.key.to_string()));
+    }
+    let mut repositories: Vec<&Repository> = stack_repositories
         .iter()
         .filter_map(|repository_id| world.tasks.registry.repository(*repository_id))
         .collect();
@@ -1199,6 +1242,12 @@ mod verified_tests {
                 access: "read_write".into(),
                 created_at: at(1),
             }),
+            Row::from(TaskRepository {
+                task_id: id(12),
+                repository_id: id(40),
+                access: "read_write".into(),
+                created_at: at(1),
+            }),
         ];
         if let Some(stack_id) = stack {
             rows.push(Row::from(Stack {
@@ -1224,6 +1273,80 @@ mod verified_tests {
             }
         }
         TaskWorld::default().with_rows(rows)
+    }
+
+    fn repository_row(n: u128, name: &str) -> Row {
+        Row::from(Repository {
+            id: id(n),
+            workspace_id: id(1),
+            name: name.into(),
+            description: String::new(),
+            identity_fingerprint: None,
+            default_branch: Some("main".into()),
+            tracked_branches: VectorSync::new_sync(),
+            access_mode: AccessMode::ReadWrite,
+            health_status: "ok".into(),
+            health_detail: Default::default(),
+            health_checked_at: None,
+            is_shallow: false,
+            last_scanned_at: None,
+            archived_at: None,
+            metadata: Default::default(),
+            created_at: at(1),
+            updated_at: at(1),
+        })
+    }
+
+    fn linked(task_id: u128, repository_id: u128) -> Row {
+        Row::from(TaskRepository {
+            task_id: id(task_id),
+            repository_id: id(repository_id),
+            access: "read_write".into(),
+            created_at: at(1),
+        })
+    }
+
+    /// WG-6243: an umbrella linked to no repository stacks only the children linked to a registered
+    /// repository; a child with no repository, or only an unregistered one, is left out.
+    #[test]
+    fn create_stacks_only_the_children_in_registered_repositories() {
+        let rows = vec![
+            Row::from(task(10, 1, None)),
+            Row::from(task(11, 2, Some(id(10)))),
+            Row::from(task(12, 3, Some(id(10)))),
+            Row::from(task(13, 4, Some(id(10)))),
+            repository_row(40, "svc"),
+            linked(11, 40),
+            linked(13, 41),
+        ];
+        let world = TaskWorld::default().with_rows(rows);
+        let plan = create_plan(&world, id(1), "WG-1").unwrap_or_else(|e| panic!("{}", e.message));
+        let keys: Vec<Id> = plan.children.iter().map(|child| child.id).collect();
+        assert_eq!(keys, vec![id(11)]);
+        let names: Vec<&str> = plan.repositories.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, vec!["svc"]);
+    }
+
+    /// WG-6243: a parent linked to a repository fixes the stack's repositories; a child linked
+    /// only elsewhere is left out even when the child has a repository.
+    #[test]
+    fn a_linked_parent_fixes_the_repositories_of_the_stack() {
+        let rows = vec![
+            Row::from(task(10, 1, None)),
+            Row::from(task(11, 2, Some(id(10)))),
+            Row::from(task(12, 3, Some(id(10)))),
+            repository_row(40, "svc"),
+            repository_row(41, "other"),
+            linked(10, 40),
+            linked(11, 40),
+            linked(12, 41),
+        ];
+        let world = TaskWorld::default().with_rows(rows);
+        let plan = create_plan(&world, id(1), "WG-1").unwrap_or_else(|e| panic!("{}", e.message));
+        let keys: Vec<Id> = plan.children.iter().map(|child| child.id).collect();
+        assert_eq!(keys, vec![id(11)]);
+        let names: Vec<&str> = plan.repositories.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, vec!["svc"]);
     }
 
     fn state_of(stacks: &StackSlice, item: u128) -> StackItemState {

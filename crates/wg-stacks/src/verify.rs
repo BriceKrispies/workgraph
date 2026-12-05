@@ -31,8 +31,35 @@ pub const ERROR_TAIL_LINES: usize = 20;
 pub const REASON_FULL_PASSED: &str = "full checks passed";
 /// The `stack.verified` reason when every failure is already on the base.
 pub const REASON_NO_NEW_FAILURES: &str = "no new failures against the base";
-/// The `stack.verified` reason when the stack has no full checks.
-pub const REASON_NO_CHECKS: &str = "no full checks are configured";
+
+/// The repositories of a stack that no full check covers, by name, in repository order. A check
+/// covers a repository when it has no repository of its own (workspace or project scope) or names
+/// the repository by name or id. A stack with an uncovered repository cannot be verified.
+pub fn uncovered_repositories(repos: &[StackRepoBase], checks: &[&CheckSpec]) -> Vec<String> {
+    repos
+        .iter()
+        .filter(|repo| {
+            !checks.iter().any(|spec| {
+                spec.repository
+                    .as_ref()
+                    .is_none_or(|wanted| *wanted == repo.name || *wanted == repo.repository_id)
+            })
+        })
+        .map(|repo| repo.name.clone())
+        .collect()
+}
+
+/// The reason a stack with uncovered repositories is not verified: it names each repository and
+/// the command that adds its full checks.
+pub fn unverifiable_reason(repositories: &[String]) -> String {
+    let (noun, names) = match repositories {
+        [only] => ("repository", only.clone()),
+        many => ("repositories", many.join(", ")),
+    };
+    format!(
+        "{noun} {names} has no full checks configured; add one with `workgraph verify config <name> --scope-type repository --scope <repository> --check <json>`"
+    )
+}
 
 /// One repository of a stack with the commit the stack was cut from (`StackRepoBase`).
 #[derive(Debug, Clone, PartialEq, Eq)]

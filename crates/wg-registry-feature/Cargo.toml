@@ -34,6 +34,7 @@ wg-tasks = { path = "../wg-tasks" }
 wg-tasks-feature = { path = "../wg-tasks-feature" }
 wg-types = { path = "../wg-types" }
 wg-validate = { path = "../wg-validate" }
+wg-verify = { path = "../wg-verify" }
 wg-wire = { path = "../wg-wire" }
 
 [dev-dependencies]

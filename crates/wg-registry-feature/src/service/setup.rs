@@ -30,7 +30,8 @@ use wg_rows::EventQuery;
 use wg_runtime::spec::RequestContext;
 use wg_runtime::spec::app::{config_failure, io_error};
 use wg_store::head_revision;
-use wg_types::WgError;
+use wg_types::{Id, WgError};
+use wg_verify::{CheckTier, TaskScope, applicable_checks};
 use wg_wire::convention::json_value;
 use wg_wire::dto::{agents as agents_dto, llm as llm_dto};
 
@@ -585,12 +586,63 @@ pub fn doctor_with<P: HealthProbe>(
             .unwrap_or(0),
         spooled_events: spooled_count(Path::new(app.paths.spool_dir().as_str())),
         event_projections,
+        unverified_repositories: if stacks_auto_accept(&config) {
+            unverified_repositories(app)?
+        } else {
+            Vec::new()
+        },
     };
     let checks = doctor_checks(&facts);
     Ok(Diagnosis {
         result: doctor_result(&checks),
         healthy: healthy(&checks),
     })
+}
+
+/// `stacks.auto_accept`, on unless the configuration turns it off.
+fn stacks_auto_accept(config: &Map<String, Json>) -> bool {
+    config
+        .get("stacks")
+        .and_then(|stacks| stacks.get("auto_accept"))
+        .and_then(Json::as_bool)
+        .unwrap_or(true)
+}
+
+/// The repositories of each active workspace that no enabled full check covers, as
+/// `name (workspace slug)`. A check covers a repository when it has no repository of its own or
+/// names it by name or id, as a stack's verification does (WG-6243).
+fn unverified_repositories(app: &mut App) -> Result<Vec<String>, WgError> {
+    let workspaces = app.runtime.store.read(|session| session.workspaces())?;
+    let mut found = Vec::new();
+    for workspace in workspaces
+        .iter()
+        .filter(|workspace| workspace.archived_at.is_none())
+    {
+        let (configs, repositories) = app.runtime.store.read(|session| {
+            Ok((
+                session.verification_configs(workspace.id)?,
+                session.repositories(workspace.id, None, false)?,
+            ))
+        })?;
+        for repository in &repositories {
+            let scope = TaskScope {
+                workspace_id: workspace.id,
+                task_id: Id::nil(),
+                project_ids: Vec::new(),
+                repository_ids: vec![repository.id],
+            };
+            let covered = applicable_checks(&configs, &scope)?.iter().any(|check| {
+                check.spec.tier == CheckTier::Full
+                    && check.spec.repository.as_ref().is_none_or(|wanted| {
+                        *wanted == repository.name || *wanted == repository.id.to_string()
+                    })
+            });
+            if !covered {
+                found.push(format!("{} ({})", repository.name, workspace.slug));
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// `events verify` for each active workspace (`history.verify_task_projection`), in slug

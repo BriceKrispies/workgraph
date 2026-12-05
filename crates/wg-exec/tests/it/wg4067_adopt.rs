@@ -92,3 +92,14 @@ fn an_adoption_without_a_recorded_verifier_is_not_treated_as_killed() {
     config.insert("adopted".to_owned(), json!(true));
     assert!(!killed_adoption(A::Verifying, &config, |_| false));
 }
+
+/// WG-6243: a proposed task is refused with the command that makes it ready.
+#[test]
+fn adopt_on_a_proposed_task_names_the_command_that_makes_it_ready() {
+    let err = adopt_check("WG-1", S::Proposed, false).expect_err("refused");
+    assert!(
+        err.message.contains("workgraph task update WG-1 -s ready"),
+        "names the command: {}",
+        err.message
+    );
+}

@@ -2949,6 +2949,7 @@ dependencies = [
  "wg-tasks-feature",
  "wg-types",
  "wg-validate",
+ "wg-verify",
  "wg-wire",
 ]
 

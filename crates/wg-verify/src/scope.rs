@@ -41,6 +41,54 @@ fn in_scope(config: &VerificationConfig, scope: &TaskScope) -> bool {
     }
 }
 
+/// The scope a stack's verification selects checks with: the parent task's projects and
+/// repositories, plus the stack's own repositories. The stack's repositories count even when the
+/// parent task is linked to none, so a repository-scoped check applies to the stack that verifies
+/// that repository (WG-6230 selected no check for nyn before this).
+pub fn stack_scope(
+    workspace_id: Id,
+    parent_task_id: Id,
+    project_ids: Vec<Id>,
+    parent_repository_ids: &[Id],
+    stack_repository_ids: &[Id],
+) -> TaskScope {
+    let mut repository_ids: Vec<Id> = parent_repository_ids
+        .iter()
+        .chain(stack_repository_ids)
+        .copied()
+        .collect();
+    repository_ids.sort();
+    repository_ids.dedup();
+    TaskScope {
+        workspace_id,
+        task_id: parent_task_id,
+        project_ids,
+        repository_ids,
+    }
+}
+
+/// Whether the enabled configurations give a repository a full check, by the selection a stack of
+/// only that repository makes (see [`stack_scope`]). A check covers the repository when it has no
+/// repository of its own or names the repository by name or id. The doctor reports a repository
+/// as covered exactly when this holds.
+pub fn repository_has_full_check(
+    configs: &[VerificationConfig],
+    workspace_id: Id,
+    repository_id: Id,
+    repository_name: &str,
+) -> Result<bool, WgError> {
+    let scope = stack_scope(workspace_id, Id::nil(), Vec::new(), &[], &[repository_id]);
+    let repository_text = repository_id.to_string();
+    Ok(applicable_checks(configs, &scope)?.iter().any(|check| {
+        check.spec.tier == CheckTier::Full
+            && check
+                .spec
+                .repository
+                .as_ref()
+                .is_none_or(|wanted| wanted == repository_name || *wanted == repository_text)
+    }))
+}
+
 /// The enabled configurations of the task's workspace whose scope covers the task, ordered by
 /// scope type and then name (the order the Python query returns).
 pub fn applicable_configs<'a>(

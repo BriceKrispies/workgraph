@@ -26,5 +26,6 @@ pub use outcome::{
 pub use runner::{ExecutedCheck, RunIdentity, check_environment, log_file_name, manifest_entry};
 pub use scope::{
     ApplicableCheck, TaskScope, applicable_checks, applicable_configs, checks_for_tier, parse_tier,
+    repository_has_full_check, stack_scope,
 };
 pub use signatures::{FailureParser, extract_failure_signatures};

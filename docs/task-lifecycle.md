@@ -186,7 +186,7 @@ of a stack lands the stack (see below).
 
 A parent task can be a **group** (WG-6402): a task flagged with `metadata.group` that holds no work of its
 own. Set it with `task create --group`, `task update --group` (`--no-group` clears it), the MCP `group`
-argument of `task_create` and `task_update`, or convert every existing parent in a workspace with
+argument of `task_create` and `task_update` (`true` sets it, `false` clears it), or convert every existing parent in a workspace with
 `task group-convert [--dry-run]` with a scope (`--task`, `--tag`, `--project`, `--under`, or `--all`), which
 lists what would convert, what would close at once and which parents were skipped because they hold work.
 
@@ -194,7 +194,9 @@ lists what would convert, what would close at once and which parents were skippe
   `running`, an awaiting state or `failed`. Each refusal names the group. A group is `backlog` while open.
 - **Derived status.** A group is `accepted` when every direct child is `accepted`, or `cancelled` with a
   reason (`metadata.cancelled_reason`). A group with no children is not derived. When a child reopens, the
-  group that was accepted goes back to `backlog`. Each derived move is a status event whose `extra` says
+  group that was accepted goes back to `backlog`. Clearing the group of an accepted group also returns it
+  to `backlog`, unless the same update gives a status, so an ordinary task never stays accepted on its
+  children's strength. Each derived move is a status event whose `extra` says
   it was derived, from the child count.
 - **Dependents.** A task that depends on a group waits for the group like for any task, so it unblocks
   when the group is accepted.

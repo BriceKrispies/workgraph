@@ -312,6 +312,16 @@ pub fn update_task(
         _ => None,
     };
     let metadata = group_metadata(task, &read)?;
+    // A group that closed with its children is `accepted` with no work of its own. Clearing the
+    // group must not leave an ordinary task accepted on the strength of its children, so it
+    // reopens to backlog unless the request gave a status (WG-6430).
+    let ungrouped_closed = read.group == Some(false)
+        && is_group(task)
+        && task.status == TaskStatus::Accepted
+        && read.status.is_none();
+    let status = read
+        .status
+        .or(ungrouped_closed.then_some(TaskStatus::Backlog));
     let patch = TaskPatch {
         expected_version: read.expected_version,
         title: read.title,
@@ -334,7 +344,7 @@ pub fn update_task(
         projects,
         parent,
         clear_parent: read.clear_parent,
-        status: read.status,
+        status,
         reason: read.reason,
     };
     let plan = update_plan(stamp, tasks, task, &patch)?;

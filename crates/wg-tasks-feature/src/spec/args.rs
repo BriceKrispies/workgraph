@@ -3,7 +3,6 @@
 
 use crate::spec::groups::GroupScope;
 use clap::ArgMatches;
-use clap::parser::ValueSource;
 use serde_json::{Map, Value as Json, json};
 use wg_iface::cli::args::{ReadFile, flag, get, many, number, one, option_flag};
 use wg_iface::cli::datetime;
@@ -331,9 +330,12 @@ pub fn update_body(m: &ArgMatches, read_file: ReadFile<'_>) -> Result<Json, CliF
     if flag(m, "--auto-execute") {
         body.insert("auto_execute".to_owned(), json!(true));
     }
-    // `--group` sets the group mark and `--no-group` clears it; neither given leaves it alone.
-    if m.value_source("--group") == Some(ValueSource::CommandLine) {
-        body.insert("group".to_owned(), json!(flag(m, "--group")));
+    // `--group` sets the group mark and `--no-group` (the twin `--group__secondary`) clears it;
+    // neither given leaves it alone. The twins override each other, so only the last one typed is on.
+    if flag(m, "--group") {
+        body.insert("group".to_owned(), json!(true));
+    } else if flag(m, "--group__secondary") {
+        body.insert("group".to_owned(), json!(false));
     }
     if let Some(raw) = one(m, "--metadata") {
         let parsed = parse_json_arg(&raw, "metadata", read_file)?;
@@ -575,6 +577,18 @@ mod tests {
             .subcommand_matches("update")
             .unwrap_or_else(|| panic!("the update subcommand"));
         update_body(m, &|_| Err("no file".to_owned())).unwrap_or_else(|_| panic!("a body"))
+    }
+
+    #[test]
+    fn cli_group_flag_round_trips_through_no_group() {
+        let on = update_body_for(&["task", "update", "WG-1", "--group"]);
+        assert_eq!(on["group"], json!(true));
+        let off = update_body_for(&["task", "update", "WG-1", "--no-group"]);
+        assert_eq!(off["group"], json!(false));
+        let neither = update_body_for(&["task", "update", "WG-1"]);
+        assert!(neither.get("group").is_none());
+        let last_wins = update_body_for(&["task", "update", "WG-1", "--group", "--no-group"]);
+        assert_eq!(last_wins["group"], json!(false));
     }
 
     #[test]

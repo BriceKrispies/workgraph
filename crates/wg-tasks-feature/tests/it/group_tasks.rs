@@ -214,3 +214,25 @@ fn the_group_flag_can_be_set_and_cleared_on_update() -> TestResult {
     assert_eq!(get(&mut app, "WG-1")?["metadata"]["group"], json!(false));
     Ok(())
 }
+
+#[test]
+fn clearing_the_group_of_an_accepted_group_reopens_it() -> TestResult {
+    let mut app = app("ungroup_accepted")?;
+    group_with_two_children(&mut app)?;
+    mcp(
+        &mut app,
+        "task_close_delivered",
+        json!({"task": "WG-2", "reason": "done"}),
+    )?;
+    mcp(
+        &mut app,
+        "task_close_delivered",
+        json!({"task": "WG-3", "reason": "done"}),
+    )?;
+    assert_eq!(status(&mut app, "WG-1")?, "accepted");
+
+    update(&mut app, "WG-1", json!({"group": false}))?;
+    assert_eq!(get(&mut app, "WG-1")?["metadata"]["group"], json!(false));
+    assert_eq!(status(&mut app, "WG-1")?, "backlog");
+    Ok(())
+}

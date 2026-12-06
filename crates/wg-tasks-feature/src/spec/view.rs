@@ -627,7 +627,7 @@ pub fn group_convert_view(console: &Console, out: &Value) -> String {
         text.push_str(
             &console
                 .print(&format!(
-                    "{verb} {} [{}]{closes}",
+                    "{verb} {} (status {}){closes}",
                     s(get(row, "key")),
                     s(get(row, "status"))
                 ))

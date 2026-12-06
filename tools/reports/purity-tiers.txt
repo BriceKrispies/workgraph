@@ -181,6 +181,7 @@ wg-tasks::duplicates Core
 wg-tasks::edit Pure
 wg-tasks::files Core
 wg-tasks::graph Core
+wg-tasks::groups Core
 wg-tasks::hierarchy Core
 wg-tasks::intake Core
 wg-tasks::lifecycle Core

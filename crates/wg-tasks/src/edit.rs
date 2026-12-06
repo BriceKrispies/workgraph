@@ -4,9 +4,10 @@
 
 use crate::accept::substamp;
 use crate::files::FileInput;
+use crate::groups::{GROUP_KEY, GROUP_STATUSES, is_group};
 use crate::requests::{component, run};
 use crate::shape::task_out;
-use crate::transition::{Applied, Change, transition};
+use crate::transition::{Applied, Change, refresh_group, transition};
 use crate::update::{TaskPatch, update_plan};
 use serde_json::{Map, Value, Value as Json, json};
 use wg_intel::CATEGORIES;
@@ -25,7 +26,7 @@ use wg_types::pyval::flag;
 use wg_types::{Id, TaskPriority, TaskStatus};
 use wg_types::{Timestamp, WgError};
 
-pub const UPDATE_ORDER: [&str; 23] = [
+pub const UPDATE_ORDER: [&str; 24] = [
     "expected_version",
     "title",
     "description",
@@ -44,6 +45,7 @@ pub const UPDATE_ORDER: [&str; 23] = [
     "assignee",
     "assigned_agent",
     "auto_execute",
+    "group",
     "due_at",
     "scheduled_at",
     "estimated_effort",
@@ -79,6 +81,8 @@ pub struct UpdateRead {
     pub assignee: Option<Option<String>>,
     pub assigned_agent: Option<Option<String>>,
     pub auto_execute: Option<bool>,
+    /// Marks the task as a group (WG-6402) or clears the mark; `None` leaves it as it is.
+    pub group: Option<bool>,
     pub due_at: Option<Option<Timestamp>>,
     pub scheduled_at: Option<Option<Timestamp>>,
     pub estimated_effort: Option<Map<String, Value>>,
@@ -121,6 +125,7 @@ pub fn read_update(
         assignee: clearable("assignee"),
         assigned_agent: clearable("assigned_agent"),
         auto_execute: dump.get("auto_execute").and_then(Value::as_bool),
+        group: dump.get("group").and_then(Value::as_bool),
         due_at: clearable_time("due_at")?,
         scheduled_at: clearable_time("scheduled_at")?,
         estimated_effort: object_of(dump, "estimated_effort"),
@@ -306,6 +311,7 @@ pub fn update_task(
         }
         _ => None,
     };
+    let metadata = group_metadata(task, &read)?;
     let patch = TaskPatch {
         expected_version: read.expected_version,
         title: read.title,
@@ -319,7 +325,7 @@ pub fn update_task(
         priority: read.priority,
         category: read.category,
         estimated_effort: read.estimated_effort,
-        metadata: read.metadata,
+        metadata,
         tags: read.tags,
         add_tags: read.add_tags,
         remove_tags: read.remove_tags,
@@ -373,6 +379,7 @@ pub fn update_task(
         ));
     }
     let mut state = tasks.apply_all(decision.writes.iter());
+    let mut ids = ids;
     if let Some(target) = plan.status {
         let moved: Applied = transition(
             &state,
@@ -388,7 +395,25 @@ pub fn update_task(
             },
         )?;
         state = moved.tasks;
+        ids = moved.ids;
         decision = absorb(decision, moved.decision);
+    }
+    // A group's status follows its children, so a change that makes or keeps it a group is
+    // derived here (WG-6402).
+    if state.task(task.id).is_some_and(is_group) {
+        let derived = refresh_group(
+            Applied {
+                decision: Decision::new(()),
+                ids,
+                tasks: state,
+            },
+            &world.stacks,
+            stamp,
+            task.id,
+            event_id,
+        )?;
+        state = derived.tasks;
+        decision = absorb(decision, derived.decision);
     }
     let after = state
         .task(task.id)
@@ -405,6 +430,27 @@ pub fn update_task(
     }
     let out = task_out(&state, after, tag_order.as_deref());
     Ok(decision.with_reply(out))
+}
+
+/// The metadata an update writes when it sets or clears the group flag (WG-6402): the metadata the
+/// request gave, with `group` set explicitly, so a stored flag is cleared by `false` too. A group
+/// can only be made from a task that holds no work, so the status it ends with must be one a
+/// group may hold.
+fn group_metadata(task: &Task, read: &UpdateRead) -> Result<Option<Map<String, Value>>, WgError> {
+    let Some(group) = read.group else {
+        return Ok(read.metadata.clone());
+    };
+    let target = read.status.unwrap_or(task.status);
+    if group && !GROUP_STATUSES.contains(&target) {
+        return Err(WgError::invalid_transition(format!(
+            "task {} cannot become a group while {target}; move it to backlog first",
+            task.key
+        ))
+        .detail("to", target.as_str()));
+    }
+    let mut metadata = read.metadata.clone().unwrap_or_default();
+    metadata.insert(GROUP_KEY.to_owned(), Value::Bool(group));
+    Ok(Some(metadata))
 }
 
 pub fn string_of(dump: &Map<String, Value>, key: &str) -> Option<String> {

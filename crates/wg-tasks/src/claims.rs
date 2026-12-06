@@ -99,6 +99,7 @@ pub fn plan_claim(
     now: Timestamp,
     blockers: &[&Task],
 ) -> Result<ClaimPlan, WgError> {
+    crate::groups::refuse_group_work(task, "be claimed")?;
     check_version(task, expected_version)?;
     let claimant = agent.map_or_else(|| caller.to_owned(), |name| format!("agent:{name}"));
     let expires_at = lease_expiry(now, lease_minutes)?;

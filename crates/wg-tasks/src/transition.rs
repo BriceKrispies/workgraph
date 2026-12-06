@@ -19,6 +19,7 @@ use wg_types::{Id, TaskStatus, WgError};
 use crate::deps::{
     BLOCKED_BY_DEPENDENCIES, CLAIMABLE_DEPENDENCY_STATUSES, DEPENDENCY_SATISFIED_STATUSES,
 };
+use crate::groups::{CANCELLED_REASON_KEY, check_group_status, derive, is_group, rollup_text};
 use crate::lifecycle::{LAND_REVIEW_SOURCES, check_delivered_close, check_task_transition};
 use crate::promote::{Gated, dependency_gate_in, dependents, refresh_blocked_state};
 use wg_types::pyval::truthy;
@@ -49,6 +50,9 @@ pub struct Change<'a> {
     pub landed: bool,
     /// Further keys of the status event (`extra=` in Python), merged after the standard keys.
     pub extra: Option<&'a wg_model::entity::JsonObject>,
+    /// A status a group takes from its children (WG-6402): the lifecycle table is not consulted,
+    /// since a group is derived rather than moved by hand.
+    pub derived: bool,
 }
 
 /// What a status change produced: the changes, the ids still free and the slice afterwards.
@@ -90,6 +94,12 @@ fn moved(
     target: TaskStatus,
     at: wg_types::Timestamp,
 ) -> Task {
+    let metadata = if target != TaskStatus::Cancelled && metadata.contains_key(CANCELLED_REASON_KEY)
+    {
+        without_entry(&metadata, CANCELLED_REASON_KEY)
+    } else {
+        metadata
+    };
     let holds_claim = matches!(target, TaskStatus::Claimed | TaskStatus::Running);
     let awaiting = matches!(
         target,
@@ -153,6 +163,7 @@ pub fn transition(
 ) -> Result<Applied, WgError> {
     let task = tasks.task(task_id).ok_or_else(|| missing(task_id))?;
     let current = task.status;
+    check_group_status(task, target)?;
     let statuses = if change.claimable {
         CLAIMABLE_DEPENDENCY_STATUSES
     } else {
@@ -184,6 +195,14 @@ pub fn transition(
     } else {
         task.metadata.clone()
     };
+    let metadata = match gated.reason.as_deref() {
+        Some(reason) if target == TaskStatus::Cancelled && !reason.trim().is_empty() => with_entry(
+            &metadata,
+            CANCELLED_REASON_KEY,
+            Value::String(reason.to_owned()),
+        ),
+        _ => metadata,
+    };
     if current == target {
         let decision = if metadata == task.metadata {
             Decision::new(())
@@ -201,7 +220,7 @@ pub fn transition(
     }
     if change.delivered {
         check_delivered_close(current, target)?;
-    } else if !direct {
+    } else if !direct && !change.derived {
         // A ready request whose dependencies are open is parked as blocked. The lifecycle check
         // judges the requested status, so a proposed task admitted with open dependencies lands
         // blocked in one step instead of being refused as proposed -> blocked.
@@ -284,13 +303,88 @@ pub fn transition(
         decision,
         ids,
     };
-    if DEPENDENCY_SATISFIED_STATUSES.contains(&current)
+    let applied = if DEPENDENCY_SATISFIED_STATUSES.contains(&current)
         || DEPENDENCY_SATISFIED_STATUSES.contains(&target)
     {
-        refresh_dependents(applied, stacks, stamp, task_id, status_id)
+        refresh_dependents(applied, stacks, stamp, task_id, status_id)?
     } else {
-        Ok(applied)
+        applied
+    };
+    match next_parent(&applied.tasks, task_id) {
+        Some(parent) => refresh_group(applied, stacks, stamp, parent, Some(status_id)),
+        None => Ok(applied),
     }
+}
+
+/// The parent of `task_id` when that parent is a group.
+fn next_parent(tasks: &TaskSlice, task_id: Id) -> Option<Id> {
+    let parent = tasks.task(task_id)?.parent_id?;
+    tasks
+        .task(parent)
+        .filter(|group| is_group(group))
+        .map(|group| group.id)
+}
+
+/// Brings a group in line with its children (WG-6402): accepted when every child is closed,
+/// reopened to backlog when a child reopens. The change is a transition of the group, so its own
+/// dependents and its own group are refreshed in turn, and the status event records the
+/// derivation in `extra`.
+pub fn refresh_group(
+    start: Applied,
+    stacks: &StackSlice,
+    stamp: &Stamp,
+    group_id: Id,
+    caused_by: Option<Id>,
+) -> Result<Applied, WgError> {
+    let Some(group) = start.tasks.task(group_id).filter(|task| is_group(task)) else {
+        return Ok(start);
+    };
+    let Some(state) = derive(&start.tasks, group_id) else {
+        return Ok(start);
+    };
+    let target = if state.closed {
+        TaskStatus::Accepted
+    } else if group.status == TaskStatus::Accepted {
+        TaskStatus::Backlog
+    } else {
+        return Ok(start);
+    };
+    if group.status == target {
+        return Ok(start);
+    }
+    let reason = if state.closed {
+        format!("group closed: all {} children are closed", state.children)
+    } else {
+        format!("group reopened: a child reopened ({})", rollup_text(&state))
+    };
+    let extra: wg_model::entity::JsonObject = [
+        ("derived".to_owned(), Value::Bool(true)),
+        ("children".to_owned(), Value::from(state.children)),
+        ("accepted".to_owned(), Value::from(state.accepted)),
+    ]
+    .into_iter()
+    .collect();
+    let step = transition(
+        &start.tasks,
+        stacks,
+        stamp,
+        start.ids,
+        group_id,
+        target,
+        Change {
+            reason: Some(&reason),
+            caused_by,
+            derived: true,
+            privileged: true,
+            extra: Some(&extra),
+            ..Change::default()
+        },
+    )?;
+    Ok(Applied {
+        decision: start.decision.then(step.decision),
+        ids: step.ids,
+        tasks: step.tasks,
+    })
 }
 
 /// Refreshes every task that depends on `task_id` (`_refresh_dependents`), one after the other,

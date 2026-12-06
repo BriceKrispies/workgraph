@@ -1095,6 +1095,7 @@ impl Page {
                 claimable: false,
                 landed: false,
                 delivered: false,
+                derived: false,
                 caused_by: accepted,
                 attempt_id: None,
                 run_id: None,

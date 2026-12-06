@@ -14,6 +14,7 @@ pub mod duplicates;
 pub mod edit;
 pub mod files;
 pub mod graph;
+pub mod groups;
 pub mod hierarchy;
 pub mod intake;
 pub mod lifecycle;

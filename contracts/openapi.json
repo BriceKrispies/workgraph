@@ -2836,6 +2836,11 @@
             "title": "Auto Execute",
             "type": "boolean"
           },
+          "group": {
+            "default": false,
+            "title": "Group",
+            "type": "boolean"
+          },
           "depends_on": {
             "description": "Task ids or keys this task depends on",
             "items": {
@@ -3964,6 +3969,17 @@
               }
             ],
             "title": "Auto Execute"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
           },
           "category": {
             "anyOf": [

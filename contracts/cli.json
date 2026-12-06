@@ -7699,6 +7699,23 @@
         },
         {
           "choices": null,
+          "default": false,
+          "envvar": null,
+          "help": "Make this a group: a parent that holds no work and closes when every child is accepted.",
+          "is_flag": true,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--group"
+          ],
+          "required": false,
+          "secondary_opts": [
+            "--no-group"
+          ],
+          "type": "boolean"
+        },
+        {
+          "choices": null,
           "default": null,
           "envvar": null,
           "help": "Due date or time.",
@@ -7861,6 +7878,42 @@
           "multiple": false,
           "opts": [
             "--open"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": "WORKGRAPH_WORKSPACE",
+          "help": "Workspace to act in. Defaults to WORKGRAPH_WORKSPACE, then the default workspace.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--workspace",
+            "-w"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        }
+      ]
+    },
+    {
+      "command": "workgraph task group-convert",
+      "params": [
+        {
+          "choices": null,
+          "default": false,
+          "envvar": null,
+          "help": "Report what would convert and what would close, and change nothing.",
+          "is_flag": true,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--dry-run"
           ],
           "required": false,
           "secondary_opts": [],
@@ -9662,6 +9715,23 @@
           "choices": null,
           "default": null,
           "envvar": null,
+          "help": "Make this task a group (true) or clear the group mark (false). A group holds no work of its own.",
+          "is_flag": true,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--group"
+          ],
+          "required": false,
+          "secondary_opts": [
+            "--no-group"
+          ],
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
           "help": "Metadata to merge in, as a JSON object.",
           "is_flag": false,
           "kind": "option",
@@ -10518,7 +10588,7 @@
       ]
     }
   ],
-  "leaf_count": 201,
+  "leaf_count": 202,
   "root_options": [
     {
       "choices": null,

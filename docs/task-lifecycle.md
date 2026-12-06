@@ -182,6 +182,24 @@ of a stack lands the stack (see below).
   were on the integration branch, the branch is rebuilt without them, its in-stack dependents go back
   to `pending`, and the remaining stack is verified again. Its change is not landed by the stack.
 
+## Groups
+
+A parent task can be a **group** (WG-6402): a task flagged with `metadata.group` that holds no work of its
+own. Set it with `task create --group`, `task update --group` (`--no-group` clears it), the MCP `group`
+argument of `task_create` and `task_update`, or convert every existing parent in a workspace with
+`task group-convert [--dry-run]`, which lists what would convert, what would close at once and which
+parents were skipped because they hold work.
+
+- **No work.** A group cannot be claimed, cannot get attempts, and cannot move to `ready`, `claimed`,
+  `running`, an awaiting state or `failed`. Each refusal names the group. A group is `backlog` while open.
+- **Derived status.** A group is `accepted` when every direct child is `accepted`, or `cancelled` with a
+  reason (`metadata.cancelled_reason`). A group with no children is not derived. When a child reopens, the
+  group that was accepted goes back to `backlog`. Each derived move is a status event whose `extra` says
+  it was derived, from the child count.
+- **Dependents.** A task that depends on a group waits for the group like for any task, so it unblocks
+  when the group is accepted.
+- **Rollup.** `task show` marks a group and shows its rollup as `n/m accepted`.
+
 ## Tracked tasks
 
 A task that mirrors a tracker issue (a Jira issue, see [design](design/tracker-sync.md)) has an

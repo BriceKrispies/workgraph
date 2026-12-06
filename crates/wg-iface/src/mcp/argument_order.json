@@ -119,6 +119,7 @@
    "acceptance_criteria",
    "priority",
    "ready",
+   "group",
    "tags",
    "files",
    "projects",
@@ -178,6 +179,7 @@
    "add_files",
    "parent",
    "clear_parent",
+   "group",
    "reason",
    "workspace"
   ],

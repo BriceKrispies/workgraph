@@ -654,21 +654,22 @@ pub fn task_promote_ready(
         .reply)
 }
 
-/// `task group-convert` (WG-6402): converts the workspace's parents to groups, or reports what
+/// `task group-convert` (WG-6402): converts the scoped workspace parents to groups, or reports what
 /// would convert when `dry_run` is set.
 pub fn task_group_convert(
     app: &mut App,
     context: &RequestContext,
     workspace: Option<&str>,
+    scope: &groups::GroupScope,
     dry_run: bool,
 ) -> Result<Value, WgError> {
-    let scope = app.workspace_or_default(workspace)?;
+    let ws = app.workspace_or_default(workspace)?;
     if dry_run {
         let stamp = app.runtime.stamps.stamp(context)?;
         return app.runtime.query(
-            |session| session.task_world(Some(scope), &[]),
+            |session| session.task_world(Some(ws), &[]),
             |world| {
-                groups::group_convert(world, &stamp, scope, true).map(|decision| decision.reply)
+                groups::group_convert(world, &stamp, ws, scope, true).map(|decision| decision.reply)
             },
         );
     }
@@ -676,11 +677,25 @@ pub fn task_group_convert(
         .runtime
         .decide_then(
             context,
-            |session| session.task_world(Some(scope), &[]),
-            |world: &TaskWorld, stamp| groups::group_convert(world, stamp, scope, false),
+            |session| session.task_world(Some(ws), &[]),
+            |world: &TaskWorld, stamp| groups::group_convert(world, stamp, ws, scope, false),
             index_written,
         )?
         .reply)
+}
+
+/// The `n/m accepted` rollup of every group in the workspace, for the human `task list` view.
+pub fn task_group_rollups(
+    app: &mut App,
+    context: &RequestContext,
+    workspace: Option<&str>,
+) -> Result<Vec<(String, String)>, WgError> {
+    let scope = app.workspace_or_default(workspace)?;
+    app.require_read(context)?;
+    app.runtime.query(
+        |session| session.task_world(Some(scope), &[]),
+        |world| Ok(groups::group_rollups(&world.tasks, scope)),
+    )
 }
 
 /// Runs a decision over the task world that also reads the verification configurations of the

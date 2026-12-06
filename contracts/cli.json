@@ -7922,6 +7922,83 @@
         {
           "choices": null,
           "default": null,
+          "envvar": null,
+          "help": "Parent to convert, by key. Repeat for several. Each must be a parent that can convert; others are listed as skipped.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": true,
+          "opts": [
+            "--task"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Parent that carries this tag. Repeat for several; a parent must carry every tag given. Comma-separated values are split.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": true,
+          "opts": [
+            "--tag",
+            "-t"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Parent that belongs to this project.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--project",
+            "-p"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Parent at this key or below it: the subtree of this task.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--under"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": false,
+          "envvar": null,
+          "help": "Every parent in the workspace. Cannot be combined with --task, --tag, --project or --under.",
+          "is_flag": true,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--all"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "boolean"
+        },
+        {
+          "choices": null,
+          "default": null,
           "envvar": "WORKGRAPH_WORKSPACE",
           "help": "Workspace to act in. Defaults to WORKGRAPH_WORKSPACE, then the default workspace.",
           "is_flag": false,

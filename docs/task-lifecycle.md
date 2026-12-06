@@ -187,8 +187,8 @@ of a stack lands the stack (see below).
 A parent task can be a **group** (WG-6402): a task flagged with `metadata.group` that holds no work of its
 own. Set it with `task create --group`, `task update --group` (`--no-group` clears it), the MCP `group`
 argument of `task_create` and `task_update`, or convert every existing parent in a workspace with
-`task group-convert [--dry-run]`, which lists what would convert, what would close at once and which
-parents were skipped because they hold work.
+`task group-convert [--dry-run]` with a scope (`--task`, `--tag`, `--project`, `--under`, or `--all`), which
+lists what would convert, what would close at once and which parents were skipped because they hold work.
 
 - **No work.** A group cannot be claimed, cannot get attempts, and cannot move to `ready`, `claimed`,
   `running`, an awaiting state or `failed`. Each refusal names the group. A group is `backlog` while open.

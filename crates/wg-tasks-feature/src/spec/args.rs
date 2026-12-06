@@ -1,6 +1,7 @@
 //! The `task` command group's clap command and the request bodies its handlers build from the
 //! parsed options. The generic readers are in `wg_iface::cli::args`.
 
+use crate::spec::groups::GroupScope;
 use clap::ArgMatches;
 use clap::parser::ValueSource;
 use serde_json::{Map, Value as Json, json};
@@ -381,6 +382,37 @@ pub fn promote_scope(m: &ArgMatches) -> Result<(Vec<String>, Option<String>, boo
         )));
     }
     Ok((tags, project, flag(m, "--dry-run")))
+}
+
+/// The scope of `task group-convert`: `--task`, `--tag`, `--project`, `--under` filter the parents,
+/// `--all` takes every parent. Nothing given is refused, and `--all` cannot be combined with a filter.
+pub fn group_scope(m: &ArgMatches) -> Result<GroupScope, CliFailure> {
+    let keys: Vec<String> = many(m, "--task")
+        .into_iter()
+        .filter(|key| !key.trim().is_empty())
+        .collect();
+    let tags = tag_values(&many(m, "--tag"));
+    let project = one(m, "--project").filter(|p| !p.is_empty());
+    let under = one(m, "--under").filter(|p| !p.is_empty());
+    let all = flag(m, "--all");
+    let filtered = !keys.is_empty() || !tags.is_empty() || project.is_some() || under.is_some();
+    if all && filtered {
+        return Err(CliFailure::Domain(WgError::validation(
+            "--all cannot be combined with --task, --tag, --project or --under",
+        )));
+    }
+    if !(all || filtered) {
+        return Err(CliFailure::Domain(WgError::validation(
+            "give --task, --tag, --project, --under or --all to choose the parents to convert",
+        )));
+    }
+    Ok(GroupScope {
+        keys,
+        tags,
+        project,
+        under,
+        all,
+    })
 }
 
 /// The `--limit` of `task ready`.

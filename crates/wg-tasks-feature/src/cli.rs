@@ -176,6 +176,14 @@ fn run(state: &mut CliState, path: &[String], m: &ArgMatches) -> Result<(), CliF
         Some("metrics") => wg_metrics::cli::run(state, ws, path, m),
         Some("list") => {
             let body = list_body(m)?;
+            let by = option_text(m, "--by");
+            if option_flag(m, "--count") {
+                let out = service::task_count(state.app()?, &context, ws, &body, by.as_deref())?;
+                return state.emit(&out, Some(&|c| count_view(c, &out)));
+            }
+            if by.is_some() {
+                return Err(CliFailure::fail("--by needs --count", 1));
+            }
             let out = service::task_list(state.app()?, &context, ws, &body)?;
             state.emit(&out, Some(&|c| list_view(c, &out)))
         }

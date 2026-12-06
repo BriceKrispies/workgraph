@@ -1,9 +1,9 @@
 //! The task reads: list, ready queue, detail, graph and history (`TaskService.list`,
 //! `get_ready`, `detail`, `graph` and `HistoryService.task_history`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use wg_json::Value;
+use wg_json::{PyStr, Value, dict};
 use wg_model::entity::{Task, TaskTag};
 use wg_registry::resolve;
 use wg_rows::task_world_sql::TaskWorld;
@@ -190,6 +190,42 @@ pub fn list_tasks(
         filter.offset,
         (next < total).then_some(next),
     ))
+}
+
+/// `TaskService.list` in count mode: how many tasks the filter matches, and with `by` (only
+/// `status`) how many of them hold each value. No page is read, so the list limit does not apply.
+pub fn count_tasks(
+    world: &TaskWorld,
+    workspace: Id,
+    filter: &FilterRead,
+    fts: Option<&BTreeSet<Id>>,
+    by: Option<&str>,
+) -> Result<Value, WgError> {
+    let found = filtered(world, workspace, filter, fts)?;
+    let count = i128::try_from(found.len()).unwrap_or(i128::MAX);
+    match by {
+        None => Ok(dict(vec![("count", Value::Int(count))])),
+        Some("status") => {
+            let mut counts: BTreeMap<&str, i128> = BTreeMap::new();
+            for task in &found {
+                *counts.entry(task.status.as_str()).or_insert(0) += 1;
+            }
+            let per_status = Value::Dict(
+                counts
+                    .into_iter()
+                    .map(|(status, n)| (PyStr::from(status), Value::Int(n)))
+                    .collect(),
+            );
+            Ok(dict(vec![
+                ("count", Value::Int(count)),
+                ("by", Value::Str(PyStr::from("status"))),
+                ("counts", per_status),
+            ]))
+        }
+        Some(other) => Err(WgError::validation(format!(
+            "cannot count tasks by {other}; the only field is status"
+        ))),
+    }
 }
 
 /// `TaskService.get_ready`: ready tasks whose dependencies are accepted, best first.

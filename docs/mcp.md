@@ -62,7 +62,9 @@ present only when there is one.
 
 `task_create` and `task_update` take `files` (a list of `{path, anchor?, note?}`; `task_update` also
 takes `add_files`, and `files: []` clears them). `task_get` returns them as `files`, and `task_list`
-takes `file` to filter by an exact path.
+takes `file` to filter by an exact path. With `count: true`, `task_list` returns only the number of matching tasks as
+`{count: N}` and ignores paging; `by: "status"` (with `count`) adds `by` and a `counts` map of tasks per
+status. `by` without `count` is refused.
 
 `task_update` takes `parent` (a key such as `WG-12` or a UUID) to set or change the task's parent, and
 `clear_parent: true` to remove it; both together are refused. The parent is resolved in the task's own workspace

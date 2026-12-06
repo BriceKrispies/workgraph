@@ -1,0 +1,20 @@
+{
+  "id": "tasks-list-count",
+  "covers": [],
+  "setup": [],
+  "steps": [
+    {"cli": ["init"], "json": true},
+    {"cli": ["task", "create", "First counted task"], "json": true},
+    {"cli": ["task", "create", "Second counted task"], "json": true},
+    {"cli": ["task", "list", "--count"], "json": true},
+    {"assert": {"json": {"path": "/count", "equals": 2}}},
+    {"cli": ["task", "list", "--count", "--by", "status"], "json": true},
+    {"assert": {"json": {"path": "/count", "equals": 2}}},
+    {"assert": {"json": {"path": "/counts/backlog", "equals": 2}}},
+    {"cli": ["task", "list", "--count", "--status", "ready"], "json": true},
+    {"assert": {"json": {"path": "/count", "equals": 0}}},
+    {"cli": ["task", "list", "--by", "status"]},
+    {"assert": {"exit": 1}}
+  ],
+  "not_observable": []
+}

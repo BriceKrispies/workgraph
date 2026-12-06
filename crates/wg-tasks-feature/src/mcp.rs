@@ -88,6 +88,20 @@ fn get(app: &mut App, agent: &Agent, a: &Value) -> Result<Dto, WgError> {
 /// `TaskService.list` for `task_list` (M30).
 fn list(app: &mut App, agent: &Agent, a: &Value) -> Result<Dto, WgError> {
     let context = agent_context(&agent.name, Some(agent.permissions.clone()))?;
+    let counting = a.get("count").and_then(Value::as_bool).unwrap_or(false);
+    let by = text_argument(a, "by");
+    if counting {
+        return service::task_count(
+            app,
+            &context,
+            text_argument(a, "workspace"),
+            &args::filter_body(a),
+            by,
+        );
+    }
+    if by.is_some() {
+        return Err(WgError::validation("by needs count set to true"));
+    }
     service::task_list(
         app,
         &context,

@@ -8547,6 +8547,38 @@
         },
         {
           "choices": null,
+          "default": false,
+          "envvar": null,
+          "help": "Print only the number of matching tasks, without the listing. With --json the output is {count: N}.",
+          "is_flag": true,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--count"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "boolean"
+        },
+        {
+          "choices": [
+            "status"
+          ],
+          "default": null,
+          "envvar": null,
+          "help": "With --count, print the count for each value of this field. Only status is supported.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--by"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "choice"
+        },
+        {
+          "choices": null,
           "default": 50,
           "envvar": null,
           "help": "Maximum number of results.",

@@ -487,6 +487,31 @@ pub fn task_list(
     )
 }
 
+/// `TaskService.list` in count mode: `task list --count` and MCP `task_list` with `count`.
+pub fn task_count(
+    app: &mut App,
+    context: &RequestContext,
+    workspace: Option<&str>,
+    body: &Json,
+    by: Option<&str>,
+) -> Result<Value, WgError> {
+    let filter = read_filter(&validate_filter(body)?)?;
+    app.require_read(context)?;
+    let scope = app.workspace_or_default(workspace)?;
+    let expression = reads::filter_match(&filter);
+    app.runtime.query(
+        |session| {
+            let world = session.task_world(Some(scope), &[])?;
+            let matched = expression
+                .as_deref()
+                .map(|expr| session.fts_task_ids(expr))
+                .transpose()?;
+            Ok((world, matched))
+        },
+        |(world, matched)| reads::count_tasks(world, scope, &filter, matched.as_ref(), by),
+    )
+}
+
 /// `TaskService.get_ready`.
 pub fn task_ready(
     app: &mut App,

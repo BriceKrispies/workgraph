@@ -156,6 +156,8 @@
    "text",
    "sort",
    "descending",
+   "count",
+   "by",
    "limit",
    "offset",
    "workspace"

@@ -3236,6 +3236,22 @@
           }
         },
         "properties": {
+          "by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "status"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "With count set, the field to count by. Only status is supported.",
+            "title": "By"
+          },
           "category": {
             "anyOf": [
               {
@@ -3247,6 +3263,12 @@
             ],
             "default": null,
             "title": "Category"
+          },
+          "count": {
+            "default": false,
+            "description": "Return only the number of matching tasks as {count: N}. With by, also the count per status.",
+            "title": "Count",
+            "type": "boolean"
           },
           "descending": {
             "default": true,

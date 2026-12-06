@@ -280,6 +280,16 @@ mod tests {
     }
 
     #[test]
+    fn mcp_group_is_sent_as_true_or_false() {
+        let on = update_body(&json!({"task": "WG-1", "group": true}));
+        assert_eq!(on["group"], json!(true));
+        let off = update_body(&json!({"task": "WG-1", "group": false}));
+        assert_eq!(off["group"], json!(false));
+        let neither = update_body(&json!({"task": "WG-1"}));
+        assert!(neither.get("group").is_none());
+    }
+
+    #[test]
     fn mcp_category_is_checked_against_the_taxonomy() {
         let body = update_body(&json!({"task": "WG-1", "category": "bug_fix"}));
         assert_eq!(body, json!({"category": "bug_fix"}));

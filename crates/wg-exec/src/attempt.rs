@@ -313,8 +313,9 @@ pub fn killed_adoption(
 /// verification, and must have no attempt in an active status.
 pub fn adopt_check(task_key: &str, task: S, has_active_attempt: bool) -> Result<(), WgError> {
     if !matches!(task, S::Ready | S::Claimed | S::AwaitingVerification) {
-        // A proposed task is made ready by its own status change, which the hint names (WG-6243).
-        let hint = if task == S::Proposed {
+        // A proposed or backlog task is made ready by its own status change, which the hint names
+        // (WG-6243, WG-6280).
+        let hint = if matches!(task, S::Proposed | S::Backlog) {
             format!("; run `workgraph task update {task_key} -s ready` to make it ready first")
         } else {
             String::new()

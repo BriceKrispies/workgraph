@@ -30,14 +30,15 @@ use wg_stacks::rebuild::{
 };
 use wg_stacks::regression::Regressions;
 use wg_stacks::verify::{
-    Errored, StackRepoBase, in_scope, not_reviewable_message, review_parent_steps, verified_reason,
-    verify_job_key, verify_resource_keys,
+    Errored, StackRepoBase, in_scope, not_reviewable_message, review_parent_steps,
+    uncovered_repositories, unverifiable_reason, verified_reason, verify_job_key,
+    verify_resource_keys,
 };
 use wg_tasks::transition::Change;
 use wg_types::{
     ErrorCode, Id, Permission, StackItemState, StackStatus, TaskStatus, WgError, parse_id,
 };
-use wg_verify::{ApplicableCheck, applicable_checks, stack_scope};
+use wg_verify::{ApplicableCheck, CheckSpec, applicable_checks, stack_scope};
 
 use super::chain::Chain;
 use super::integrate::{dump_detail, record_conflict, settled};
@@ -155,8 +156,25 @@ pub fn verify_start(
         ))
     })?;
     let repos = repos_of(world, stack_id);
-    // The stack's own repositories count too: a parent task linked to no repository (an umbrella)
-    // would otherwise select no repository-scoped check for them (WG-6230).
+    let checks = plan_checks(world, configs, parent, &repos)?;
+    Ok(Start::Go(Box::new(Plan {
+        parent_id: parent.id,
+        parent_key: parent.key.to_string(),
+        workspace_id: stack.workspace_id,
+        repos,
+        checks,
+    })))
+}
+
+/// The full checks a stack of `parent`'s over `repos` verifies with. The parent's projects and
+/// repositories count, plus the stack's own repositories: a parent task linked to no repository (an
+/// umbrella) would otherwise select no repository-scoped check for them (WG-6230).
+pub fn plan_checks(
+    world: &TaskWorld,
+    configs: &[VerificationConfig],
+    parent: &Task,
+    repos: &[StackRepoBase],
+) -> Result<Vec<ApplicableCheck>, WgError> {
     let stack_repository_ids: Vec<Id> = repos
         .iter()
         .filter_map(|repo| Id::parse_str(&repo.repository_id).ok())
@@ -177,17 +195,87 @@ pub fn verify_start(
         &parent_repository_ids,
         &stack_repository_ids,
     );
-    let checks = applicable_checks(configs, &scope)?
+    Ok(applicable_checks(configs, &scope)?
         .into_iter()
-        .filter(|check| in_scope(&repos, &check.spec))
-        .collect();
-    Ok(Start::Go(Box::new(Plan {
-        parent_id: parent.id,
-        parent_key: parent.key.to_string(),
-        workspace_id: stack.workspace_id,
-        repos,
-        checks,
-    })))
+        .filter(|check| in_scope(repos, &check.spec))
+        .collect())
+}
+
+/// Refuses, at enqueue time, a stack whose repositories no full check covers (WG-6280). The job
+/// would only end dead with the same reason, so the request names every repository it looked at and
+/// the command that adds the missing check instead. A stack that is gone is left to the request.
+pub fn ensure_verifiable(
+    world: &TaskWorld,
+    configs: &[VerificationConfig],
+    stack_id: Id,
+    parent_key: &str,
+) -> Result<(), WgError> {
+    let Some(stack) = world.stacks.stack(stack_id) else {
+        return Ok(());
+    };
+    let Some(parent) = world.tasks.task(stack.parent_task_id) else {
+        return Ok(());
+    };
+    let repos = repos_of(world, stack_id);
+    let checks = plan_checks(world, configs, parent, &repos)?;
+    let specs: Vec<&CheckSpec> = checks.iter().map(|check| &check.spec).collect();
+    let uncovered = uncovered_repositories(&repos, &specs);
+    if uncovered.is_empty() {
+        return Ok(());
+    }
+    let looked_at: Vec<String> = repos.iter().map(|repo| repo.name.clone()).collect();
+    Err(unverifiable_refusal(parent_key, &looked_at, &uncovered))
+}
+
+/// The refusal of a stack verification that no full check covers: it names every repository the
+/// stack looked at, and the uncovered ones with the command that adds their check.
+pub fn unverifiable_refusal(
+    parent_key: &str,
+    looked_at: &[String],
+    uncovered: &[String],
+) -> WgError {
+    WgError::validation(format!(
+        "{parent_key}'s stack cannot be verified: {} (its repositories are {})",
+        unverifiable_reason(uncovered),
+        looked_at.join(", ")
+    ))
+    .detail("parent", parent_key)
+    .detail("repositories", looked_at.to_vec())
+    .detail("uncovered", uncovered.to_vec())
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::unverifiable_refusal;
+
+    /// WG-6280: a stack with an uncovered repository is refused at enqueue time, naming every
+    /// repository it looked at and the uncovered one with its add-a-check command.
+    #[test]
+    fn refusal_names_looked_at_repositories_and_the_uncovered_one() {
+        let looked_at = vec!["nyn".to_owned(), "rho".to_owned()];
+        let uncovered = vec!["rho".to_owned()];
+        let err = unverifiable_refusal("WG-6230", &looked_at, &uncovered);
+        assert!(
+            err.message.contains("WG-6230's stack cannot be verified"),
+            "{}",
+            err.message
+        );
+        assert!(
+            err.message.contains("repository rho has no full checks"),
+            "{}",
+            err.message
+        );
+        assert!(
+            err.message.contains("its repositories are nyn, rho"),
+            "{}",
+            err.message
+        );
+        assert!(
+            err.message.contains("workgraph verify config"),
+            "{}",
+            err.message
+        );
+    }
 }
 
 /// Verification starts: the stack is `verifying` and the tips and checks are recorded.

@@ -250,6 +250,8 @@ workgraph task update WG-12 --add-file src/auth/session.rs --expected-version 5
 workgraph task update WG-12 --add-criterion "no token leaks in logs"
 workgraph task update WG-12 --category bug_fix
 workgraph task list --file src/auth/token.rs
+workgraph --json task list --count --status ready   # {"count": N}, no paging
+workgraph --json task list --count --by status                 # {"count": N, "by": "status", "counts": {...}}
 workgraph task depend WG-13 WG-12
 workgraph task promote-ready --tag sprint-42 --dry-run
 workgraph task promote-ready --all --dry-run

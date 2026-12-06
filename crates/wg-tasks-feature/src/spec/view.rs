@@ -22,6 +22,36 @@ pub fn created_line(console: &Console, task: &Value) -> String {
         .text
 }
 
+/// The text of a Python string held as code points.
+fn plain(key: &wg_json::PyStr) -> String {
+    key.code_points()
+        .iter()
+        .filter_map(|point| char::from_u32(*point))
+        .collect()
+}
+
+/// The human view of `task list --count`: the number, or with `--by status` one row per status
+/// and a total row.
+#[must_use]
+pub fn count_view(console: &Console, out: &Value) -> String {
+    let total = match out {
+        Value::Dict(fields) => fields
+            .iter()
+            .find(|(key, _)| plain(key) == "count")
+            .map_or_else(String::new, |(_, value)| python(value)),
+        _ => String::new(),
+    };
+    let Some(Value::Dict(per_status)) = get(out, "counts") else {
+        return console.print(&total).text;
+    };
+    let mut rows: Vec<Vec<String>> = per_status
+        .iter()
+        .map(|(status, n)| vec![plain(status), python(n)])
+        .collect();
+    rows.push(vec!["total".to_owned(), total]);
+    console.table(&rows, &["status", "count"], None).text
+}
+
 /// The human view of `task list`.
 #[must_use]
 pub fn list_view(console: &Console, page: &Value) -> String {

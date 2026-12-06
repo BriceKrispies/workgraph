@@ -103,3 +103,14 @@ fn adopt_on_a_proposed_task_names_the_command_that_makes_it_ready() {
         err.message
     );
 }
+
+/// WG-6280: a backlog task is refused with the status change that makes it ready, as a proposed one is.
+#[test]
+fn adopt_on_a_backlog_task_names_the_command_that_makes_it_ready() {
+    let err = adopt_check("WG-1", S::Backlog, false).expect_err("refused");
+    assert!(
+        err.message.contains("workgraph task update WG-1 -s ready"),
+        "names the command: {}",
+        err.message
+    );
+}

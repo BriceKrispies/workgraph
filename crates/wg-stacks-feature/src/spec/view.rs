@@ -38,19 +38,33 @@ fn json_strings(value: Option<&Json>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The detail cell of a stack item: its detail summary, plus the waiting note while the item is
-/// pending (a note left by an earlier pass is not shown once the item has moved on).
-fn item_detail_line(item: &Value) -> String {
-    let summary = detail_summary(opt(get(item, "detail")).as_deref());
-    let waiting = opt(get(item, "detail"))
+/// Why a pending item cannot merge yet (WG-6280): the note the integration pass recorded, or, when
+/// none is recorded yet, the command that records it. `None` when the item is not pending.
+pub fn waiting_reason(item: &Value, parent_key: &str) -> Option<String> {
+    if s(get(item, "state")) != "pending" {
+        return None;
+    }
+    let recorded = opt(get(item, "detail"))
         .and_then(|text| serde_json::from_str::<Json>(&text).ok())
         .and_then(|parsed| {
             parsed
                 .get(wg_stacks::queue::WAITING_KEY)
                 .and_then(Json::as_str)
                 .map(str::to_owned)
-        })
-        .filter(|_| s(get(item, "state")) == "pending");
+        });
+    Some(recorded.unwrap_or_else(|| {
+        format!(
+            "{} is pending with no recorded reason yet; `workgraph stack integrate {parent_key}` records it",
+            s(get(item, "task_key"))
+        )
+    }))
+}
+
+/// The detail cell of a stack item: its detail summary, plus the waiting note while the item is
+/// pending (a note left by an earlier pass is not shown once the item has moved on).
+fn item_detail_line(item: &Value, parent_key: &str) -> String {
+    let summary = detail_summary(opt(get(item, "detail")).as_deref());
+    let waiting = waiting_reason(item, parent_key);
     let mut parts: Vec<String> = Vec::new();
     if !summary.is_empty() {
         parts.push(summary);
@@ -206,7 +220,7 @@ pub fn stack_view(console: &Console, stack: &Value) -> String {
                 s(get(item, "task_key")),
                 s(get(item, "state")),
                 item_head_line(item),
-                item_detail_line(item),
+                item_detail_line(item, &parent_key),
                 s(get(item, "task_title")),
             ]
         })
@@ -311,7 +325,8 @@ pub fn verification_view(console: &Console, out: &Value) -> String {
 /// The `stack list` table: one row per stack.
 #[must_use]
 pub fn list_view(console: &Console, stacks: &Value) -> String {
-    let rows: Vec<Vec<String>> = items(Some(stacks))
+    let listed = items(Some(stacks));
+    let rows: Vec<Vec<String>> = listed
         .iter()
         .map(|stack| {
             vec![
@@ -323,11 +338,56 @@ pub fn list_view(console: &Console, stacks: &Value) -> String {
             ]
         })
         .collect();
-    console
+    let table = console
         .table(
             &rows,
             &["parent", "status", "repositories", "tasks", "title"],
             None,
         )
-        .text
+        .text;
+    // Each waiting child of each stack, with its reason (WG-6280).
+    let notes: Vec<String> = listed
+        .iter()
+        .flat_map(|stack| {
+            let parent_key = s(get(stack, "parent_key"));
+            items(get(stack, "items"))
+                .iter()
+                .filter_map(|item| waiting_reason(item, &parent_key))
+                .map(|reason| {
+                    console
+                        .print(&format!("waiting: {parent_key}: {reason}"))
+                        .text
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    [table, notes.concat()].concat()
+}
+
+#[cfg(test)]
+mod waiting_tests {
+    use super::waiting_reason;
+    use serde_json::json;
+    use wg_json::to_value;
+
+    /// WG-6280: a pending child names its reason in `stack list`/`show`, and says how to record one
+    /// when no pass has recorded it yet; a child that has moved on shows no reason.
+    #[test]
+    fn pending_children_show_a_reason_and_others_do_not() {
+        let recorded = to_value(&json!({"task_key": "WG-7", "state": "pending",
+            "detail": "{\"waiting\": \"WG-7 has no succeeded head\"}"}));
+        assert_eq!(
+            waiting_reason(&recorded, "WG-6").as_deref(),
+            Some("WG-7 has no succeeded head")
+        );
+        let unrecorded = to_value(&json!({"task_key": "WG-8", "state": "pending", "detail": null}));
+        let reason = waiting_reason(&unrecorded, "WG-6").expect("pending has a reason");
+        assert!(reason.contains("WG-8 is pending"), "{reason}");
+        assert!(
+            reason.contains("workgraph stack integrate WG-6"),
+            "{reason}"
+        );
+        let merged = to_value(&json!({"task_key": "WG-9", "state": "merged", "detail": null}));
+        assert_eq!(waiting_reason(&merged, "WG-6"), None);
+    }
 }

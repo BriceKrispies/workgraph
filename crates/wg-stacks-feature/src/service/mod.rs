@@ -27,6 +27,7 @@ use wg_runtime::{App, RequestContext, index_written};
 use wg_store::{EventQuery, Session, TaskWorld};
 use wg_types::{AttemptStatus, Id, Permission, StackItemState, WgError};
 
+use crate::spec::exec::verify::ensure_verifiable;
 use crate::spec::git_failure;
 use crate::spec::out::{ItemHead, Tips};
 use crate::spec::reads::{self as pure_reads, TipTarget};
@@ -511,6 +512,8 @@ pub fn verify(
                 let world = load_world(session, scope)?;
                 let queued = writes::queued(&world, scope, parent)?;
                 writes::ensure_settled(&world, queued.stack.id, &queued.parent_key)?;
+                let configs = session.verification_configs(queued.stack.workspace_id)?;
+                ensure_verifiable(&world, &configs, queued.stack.id, &queued.parent_key)?;
                 let version = latest_event_id(session, queued.stack.id)?;
                 let found = read_tips(&worktrees, &writes::verification_targets(&queued));
                 let tips = writes::tips_or_bases(&queued, &found);

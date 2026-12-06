@@ -54,8 +54,21 @@ pub fn count_view(console: &Console, out: &Value) -> String {
 
 /// The human view of `task list`.
 #[must_use]
-pub fn list_view(console: &Console, page: &Value) -> String {
-    let rows: Vec<Vec<String>> = items(get(page, "items")).iter().map(task_row).collect();
+pub fn list_view(console: &Console, page: &Value, rollups: &[(String, String)]) -> String {
+    let rows: Vec<Vec<String>> = items(get(page, "items"))
+        .iter()
+        .map(|item| {
+            let mut row = task_row(item);
+            let key = s(get(item, "key"));
+            if let (true, Some((_, text))) = (
+                is_group_view(item),
+                rollups.iter().find(|(group, _)| *group == key),
+            ) {
+                row[1] = format!("{} (group, {text})", s(get(item, "status")));
+            }
+            row
+        })
+        .collect();
     let mut out = console.table(&rows, &HEAD, None).text;
     let next =
         opt(get(page, "next_offset")).map_or_else(String::new, |n| format!("; next: --offset {n}"));

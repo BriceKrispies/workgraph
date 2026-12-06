@@ -185,7 +185,8 @@ fn run(state: &mut CliState, path: &[String], m: &ArgMatches) -> Result<(), CliF
                 return Err(CliFailure::fail("--by needs --count", 1));
             }
             let out = service::task_list(state.app()?, &context, ws, &body)?;
-            state.emit(&out, Some(&|c| list_view(c, &out)))
+            let rollups = service::task_group_rollups(state.app()?, &context, ws)?;
+            state.emit(&out, Some(&|c| list_view(c, &out, &rollups)))
         }
         Some("ready") => {
             let limit = ready_limit(m)?;
@@ -252,7 +253,8 @@ fn run(state: &mut CliState, path: &[String], m: &ArgMatches) -> Result<(), CliF
         }
         Some("group-convert") => {
             let dry_run = option_flag(m, "--dry-run");
-            let out = service::task_group_convert(state.app()?, &context, ws, dry_run)?;
+            let scope = group_scope(m)?;
+            let out = service::task_group_convert(state.app()?, &context, ws, &scope, dry_run)?;
             state.emit(&out, Some(&|c| group_convert_view(c, &out)))
         }
         Some("claim") => {

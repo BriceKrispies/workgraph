@@ -12,6 +12,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -45,6 +46,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -78,6 +80,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -129,6 +132,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -296,6 +300,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -329,6 +334,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -362,6 +368,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -395,6 +402,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -428,6 +436,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -461,6 +470,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -494,6 +504,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -527,6 +538,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -560,6 +572,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -593,6 +606,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -734,6 +748,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -767,6 +782,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -872,6 +888,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -959,6 +976,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -1036,6 +1054,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -1111,6 +1130,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -1198,6 +1218,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": "x",
@@ -1275,6 +1296,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": "Not valid!",
@@ -1308,6 +1330,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -1417,6 +1440,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -1476,6 +1500,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -1509,6 +1534,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -1697,6 +1723,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -1885,6 +1912,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -1992,6 +2020,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -2074,6 +2103,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -2183,6 +2213,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -2263,6 +2294,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -2370,6 +2402,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -2452,6 +2485,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -2627,6 +2661,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -2802,6 +2837,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -2909,6 +2945,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -2968,6 +3005,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -3003,6 +3041,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -3090,6 +3129,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -3167,6 +3207,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -3254,6 +3295,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": true,
           "description": null,
@@ -3349,6 +3391,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -3436,6 +3479,7 @@
           "assigned_agent": null,
           "assignee": "x",
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -3513,6 +3557,7 @@
           "assigned_agent": null,
           "assignee": "Not valid!",
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -3546,6 +3591,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -3633,6 +3679,7 @@
           "assigned_agent": "x",
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -3710,6 +3757,7 @@
           "assigned_agent": "Not valid!",
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -3733,7 +3781,8 @@
     {
       "id": "wrong:auto_execute:none",
       "input": {
-        "auto_execute": null
+        "auto_execute": null,
+        "group": null
       },
       "output": {
         "ok": {
@@ -3743,6 +3792,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -3766,7 +3816,8 @@
     {
       "id": "wrong:auto_execute:int",
       "input": {
-        "auto_execute": 12
+        "auto_execute": 12,
+        "group": null
       },
       "output": {
         "errors": [
@@ -3784,7 +3835,8 @@
     {
       "id": "wrong:auto_execute:float",
       "input": {
-        "auto_execute": 1.5
+        "auto_execute": 1.5,
+        "group": null
       },
       "output": {
         "errors": [
@@ -3802,7 +3854,8 @@
     {
       "id": "wrong:auto_execute:bool",
       "input": {
-        "auto_execute": true
+        "auto_execute": true,
+        "group": null
       },
       "output": {
         "ok": {
@@ -3812,6 +3865,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": true,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -3835,7 +3889,8 @@
     {
       "id": "wrong:auto_execute:str",
       "input": {
-        "auto_execute": "x"
+        "auto_execute": "x",
+        "group": null
       },
       "output": {
         "errors": [
@@ -3855,7 +3910,8 @@
       "input": {
         "auto_execute": [
           "a"
-        ]
+        ],
+        "group": null
       },
       "output": {
         "errors": [
@@ -3877,7 +3933,8 @@
       "input": {
         "auto_execute": {
           "k": 1
-        }
+        },
+        "group": null
       },
       "output": {
         "errors": [
@@ -3907,6 +3964,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -3940,6 +3998,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -3973,6 +4032,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -4110,6 +4170,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -4143,6 +4204,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -4176,6 +4238,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -4313,6 +4376,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -4487,6 +4551,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -4616,6 +4681,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -4651,6 +4717,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -4738,6 +4805,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,
@@ -4815,6 +4883,7 @@
           "assigned_agent": null,
           "assignee": null,
           "auto_execute": null,
+          "group": null,
           "category": null,
           "clear_parent": false,
           "description": null,

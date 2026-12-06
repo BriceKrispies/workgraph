@@ -16,6 +16,7 @@ use crate::spec::bodies::{
     read_relation, read_repo, read_result,
 };
 use crate::spec::claims::{self, Reported};
+use crate::spec::groups;
 use crate::spec::links;
 use crate::spec::reads::{self, GraphRequest, Shown};
 use crate::spec::requests::{
@@ -648,6 +649,35 @@ pub fn task_promote_ready(
             |world: &TaskWorld, stamp| {
                 writes::promote_ready(world, stamp, scope, tags, project, false, required)
             },
+            index_written,
+        )?
+        .reply)
+}
+
+/// `task group-convert` (WG-6402): converts the workspace's parents to groups, or reports what
+/// would convert when `dry_run` is set.
+pub fn task_group_convert(
+    app: &mut App,
+    context: &RequestContext,
+    workspace: Option<&str>,
+    dry_run: bool,
+) -> Result<Value, WgError> {
+    let scope = app.workspace_or_default(workspace)?;
+    if dry_run {
+        let stamp = app.runtime.stamps.stamp(context)?;
+        return app.runtime.query(
+            |session| session.task_world(Some(scope), &[]),
+            |world| {
+                groups::group_convert(world, &stamp, scope, true).map(|decision| decision.reply)
+            },
+        );
+    }
+    Ok(app
+        .runtime
+        .decide_then(
+            context,
+            |session| session.task_world(Some(scope), &[]),
+            |world: &TaskWorld, stamp| groups::group_convert(world, stamp, scope, false),
             index_written,
         )?
         .reply)

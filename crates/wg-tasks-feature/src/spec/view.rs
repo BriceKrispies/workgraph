@@ -151,6 +151,16 @@ pub fn task_view(console: &Console, task: &Value) -> String {
             out.push_str(&console.print(&format!("  - {}{note}", escape(&label))).text);
         }
     }
+    if is_group_view(task) {
+        out.push_str(
+            &console
+                .print(
+                    "
+[bold]Group[/bold]: holds no work of its own; accepted when every child is closed",
+                )
+                .text,
+        );
+    }
     if let Some(rollup) = get(task, "rollup").filter(|r| !matches!(r, Value::Null)) {
         let accepted = s(get(rollup, "accepted"));
         let total = s(get(rollup, "total_descendants"));
@@ -598,11 +608,64 @@ const HEAD: [&str; 7] = [
     "claimed by",
 ];
 
+/// The human view of `task group-convert`: what converts, what is skipped and what closes.
+#[must_use]
+pub fn group_convert_view(console: &Console, out: &Value) -> String {
+    let dry_run = matches!(get(out, "dry_run"), Some(Value::Bool(true)));
+    let mut text = String::new();
+    for row in items(get(out, "convert")).iter() {
+        let closes = if matches!(get(row, "closes"), Some(Value::Bool(true))) {
+            " (closes: every child is closed)"
+        } else {
+            ""
+        };
+        let verb = if dry_run {
+            "would convert"
+        } else {
+            "converted"
+        };
+        text.push_str(
+            &console
+                .print(&format!(
+                    "{verb} {} [{}]{closes}",
+                    s(get(row, "key")),
+                    s(get(row, "status"))
+                ))
+                .text,
+        );
+    }
+    for row in items(get(out, "skipped")).iter() {
+        text.push_str(
+            &console
+                .print(&format!(
+                    "skipped {}: {}",
+                    s(get(row, "key")),
+                    s(get(row, "reason"))
+                ))
+                .text,
+        );
+    }
+    text
+}
+
+/// Whether a task view or list item is a group (WG-6402), from its `metadata.group` flag.
+fn is_group_view(task: &Value) -> bool {
+    matches!(
+        get(task, "metadata").and_then(|meta| get(meta, "group")),
+        Some(Value::Bool(true))
+    )
+}
+
 fn task_row(task: &Value) -> Vec<String> {
     let tags: Vec<String> = items(get(task, "tags")).iter().map(python).collect();
+    let status = if is_group_view(task) {
+        format!("{} (group)", s(get(task, "status")))
+    } else {
+        s(get(task, "status"))
+    };
     vec![
         s(get(task, "key")),
-        s(get(task, "status")),
+        status,
         s(get(task, "priority")),
         opt(get(task, "category")).unwrap_or_default(),
         prefix(&s(get(task, "title")), 70),

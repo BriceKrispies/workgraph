@@ -19,10 +19,11 @@ use wg_tasks::create::refuse_without_criteria;
 use wg_tasks::create::{Allocation, NewTask, RepositoryLink, create_plan};
 use wg_tasks::duplicates::{DuplicateCandidate, find_duplicates};
 use wg_tasks::edit::*;
+use wg_tasks::groups::{GROUP_KEY, GROUP_STATUSES};
 use wg_tasks::promote::{
     PromoteScope, PromoteSkip, new_task_skip, promote_report, promoted_by_project,
 };
-use wg_tasks::transition::{Change, transition};
+use wg_tasks::transition::{Applied, Change, refresh_group, transition};
 use wg_types::{Id, Permission, TaskKey, TaskStatus, WgError};
 use wg_wire::convention::text;
 
@@ -78,6 +79,18 @@ pub fn create_task(
         .collect::<Result<Vec<_>, _>>()?;
 
     let (naive_due, naive_scheduled) = (read.due_naive, read.scheduled_naive);
+    let mut metadata = read.metadata.clone();
+    if read.group {
+        // A group starts with no work of its own: it is refused any status but backlog (WG-6402).
+        if !GROUP_STATUSES.contains(&read.status) {
+            return Err(WgError::invalid_transition(format!(
+                "a group cannot be created {}; create it in backlog",
+                read.status
+            ))
+            .detail("to", read.status.as_str()));
+        }
+        metadata.insert(GROUP_KEY.to_owned(), serde_json::Value::Bool(true));
+    }
     let plan = create_plan(
         stamp,
         Allocation {
@@ -100,7 +113,7 @@ pub fn create_task(
             due_at: read.due_at,
             scheduled_at: read.scheduled_at,
             estimated_effort: read.estimated_effort,
-            metadata: read.metadata,
+            metadata,
             tags: read.tags,
             files: read.files,
             projects,
@@ -112,7 +125,7 @@ pub fn create_task(
     let task_id = plan.task.id;
     // The plan drew the task id and one id per dependency; events continue after them.
     let ids = (0..=plan.dependencies.len()).fold(stamp.ids(), |ids: IdSeq, _| ids.next().1);
-    let (created_id, ids) = ids.next();
+    let (created_id, mut ids) = ids.next();
     let tag_order: Vec<String> = plan.tags.iter().map(|row| row.tag.clone()).collect();
 
     let mut decision = Decision::new(()).write(Write::update(Workspace {
@@ -160,7 +173,24 @@ pub fn create_task(
             },
         )?;
         state = moved.tasks;
+        ids = moved.ids;
         decision = absorb(decision, moved.decision);
+    }
+    // A new child of a group changes the group's derived state, which can reopen it (WG-6402).
+    if let Some(parent) = parent_id {
+        let derived = refresh_group(
+            Applied {
+                decision: Decision::new(()),
+                ids,
+                tasks: state,
+            },
+            &world.stacks,
+            stamp,
+            parent,
+            Some(created_id),
+        )?;
+        state = derived.tasks;
+        decision = absorb(decision, derived.decision);
     }
     let created = state
         .task(task_id)

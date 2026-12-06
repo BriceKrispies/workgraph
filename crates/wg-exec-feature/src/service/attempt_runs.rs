@@ -134,6 +134,7 @@ pub fn attempt_start(
         let active = session.attempts_of_task(task.id, ACTIVE_STATUSES)?;
         Ok((task, active))
     })?;
+    wg_tasks::groups::refuse_group_work(&task, "get attempts")?;
     let active_number = active
         .iter()
         .find(|row| row.parent_attempt_id.is_none())
@@ -432,6 +433,7 @@ pub fn attempt_create(
         };
         Ok((task, parent))
     })?;
+    wg_tasks::groups::refuse_group_work(&task, "get attempts")?;
     let actor = context.actor.to_string();
     let spec = NewAttempt {
         provider: request.provider.to_owned(),

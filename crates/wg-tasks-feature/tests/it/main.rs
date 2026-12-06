@@ -4,6 +4,7 @@
 
 mod agent_actor;
 mod child_limit;
+mod group_tasks;
 mod intake_ready;
 mod proposed_ready;
 mod result_unclaimed;

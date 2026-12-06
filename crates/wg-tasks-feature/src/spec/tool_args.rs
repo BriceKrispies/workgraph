@@ -71,7 +71,7 @@ pub fn delivered_body(arguments: &Value) -> Value {
 /// The `TaskCreate` body of `task_create`: `ready` chooses the status, and the lists default to
 /// empty (`acceptance_criteria or []` and so on).
 pub fn create_body(arguments: &Value) -> Value {
-    json!({
+    let mut body = json!({
         "title": text(arguments, "title"),
         "description": text(arguments, "description"),
         "acceptance_criteria": list(arguments, "acceptance_criteria"),
@@ -84,7 +84,12 @@ pub fn create_body(arguments: &Value) -> Value {
         "parent": given(arguments, "parent"),
         "depends_on": list(arguments, "depends_on"),
         "distinct_reason": given(arguments, "distinct_reason"),
-    })
+    });
+    // `group` is sent only when the call asked for a group, so a plain create's body is unchanged.
+    if flag(arguments, "group") {
+        body["group"] = json!(true);
+    }
+    body
 }
 
 /// The `TaskFilter` body of `task_list`: the filter, sort and page the call gave.
@@ -127,6 +132,7 @@ pub fn update_body(arguments: &Value) -> Value {
             "add_files",
             "parent",
             "reason",
+            "group",
         ],
     );
     // `project` is one slug or id, or `none` to clear; it sets the task's `projects`.

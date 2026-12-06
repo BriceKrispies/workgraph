@@ -2638,6 +2638,12 @@
             "default": null,
             "description": "Workspace slug or id; omit for the default workspace",
             "title": "Workspace"
+          },
+          "group": {
+            "default": false,
+            "description": "Makes the task a group: a parent that holds no work and closes when every child is accepted",
+            "title": "Group",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4210,6 +4216,12 @@
             "default": null,
             "description": "Replaces the task's files; [] clears them",
             "title": "Files"
+          },
+          "group": {
+            "default": null,
+            "description": "Marks the task as a group (true) or clears the mark (false); a group holds no work of its own",
+            "title": "Group",
+            "type": "boolean"
           },
           "parent": {
             "anyOf": [

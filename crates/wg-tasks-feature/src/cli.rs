@@ -250,6 +250,11 @@ fn run(state: &mut CliState, path: &[String], m: &ArgMatches) -> Result<(), CliF
             )?;
             state.emit(&out, Some(&|c| promote_view(c, &out, dry_run)))
         }
+        Some("group-convert") => {
+            let dry_run = option_flag(m, "--dry-run");
+            let out = service::task_group_convert(state.app()?, &context, ws, dry_run)?;
+            state.emit(&out, Some(&|c| group_convert_view(c, &out)))
+        }
         Some("claim") => {
             let body = claim_body(m)?;
             let reference = option_text(m, "ref").unwrap_or_default();

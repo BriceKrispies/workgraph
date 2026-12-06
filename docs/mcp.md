@@ -66,6 +66,10 @@ takes `file` to filter by an exact path. With `count: true`, `task_list` returns
 `{count: N}` and ignores paging; `by: "status"` (with `count`) adds `by` and a `counts` map of tasks per
 status. `by` without `count` is refused.
 
+`task_create` and `task_update` take `group` (a boolean) to make the task a group, which holds no work of its own
+and is accepted when its children close; `task_update` with `group: false` clears the mark. A group cannot be
+claimed, cannot get attempts and cannot move to a work status (see [Groups](task-lifecycle.md#groups)).
+
 `task_update` takes `parent` (a key such as `WG-12` or a UUID) to set or change the task's parent, and
 `clear_parent: true` to remove it; both together are refused. The parent is resolved in the task's own workspace
 and checked with the same rules as `task_create`: a nonexistent or other-workspace parent is `not_found`, and a

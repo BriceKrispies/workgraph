@@ -2,6 +2,7 @@
 //! parsed options. The generic readers are in `wg_iface::cli::args`.
 
 use clap::ArgMatches;
+use clap::parser::ValueSource;
 use serde_json::{Map, Value as Json, json};
 use wg_iface::cli::args::{ReadFile, flag, get, many, number, one, option_flag};
 use wg_iface::cli::datetime;
@@ -219,6 +220,10 @@ pub fn create_body(m: &ArgMatches, read_file: ReadFile<'_>) -> Result<Json, CliF
     put(&mut body, "assignee", one(m, "--assignee"));
     put(&mut body, "assigned_agent", one(m, "--agent"));
     body.insert("auto_execute".to_owned(), json!(flag(m, "--auto-execute")));
+    // `--group` makes a group (WG-6402); a plain create leaves the key out.
+    if flag(m, "--group") {
+        body.insert("group".to_owned(), json!(true));
+    }
     put(&mut body, "due_at", due);
     put(&mut body, "distinct_reason", one(m, "--distinct-reason"));
     Ok(Json::Object(body))
@@ -324,6 +329,10 @@ pub fn update_body(m: &ArgMatches, read_file: ReadFile<'_>) -> Result<Json, CliF
     // `v is not False` drops `--no-auto-execute`, as the Python command does.
     if flag(m, "--auto-execute") {
         body.insert("auto_execute".to_owned(), json!(true));
+    }
+    // `--group` sets the group mark and `--no-group` clears it; neither given leaves it alone.
+    if m.value_source("--group") == Some(ValueSource::CommandLine) {
+        body.insert("group".to_owned(), json!(flag(m, "--group")));
     }
     if let Some(raw) = one(m, "--metadata") {
         let parsed = parse_json_arg(&raw, "metadata", read_file)?;

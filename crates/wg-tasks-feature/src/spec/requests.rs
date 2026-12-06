@@ -14,7 +14,7 @@ use wg_types::pyval::{self, int_or};
 use wg_types::{TaskPriority, TaskStatus, Timestamp, WgError};
 use wg_validate::{ChoiceKind, Extra, Field, IntRules, Model, Schema, StrRules};
 
-const CREATE_ORDER: [&str; 20] = [
+const CREATE_ORDER: [&str; 21] = [
     "key",
     "title",
     "description",
@@ -30,6 +30,7 @@ const CREATE_ORDER: [&str; 20] = [
     "assignee",
     "assigned_agent",
     "auto_execute",
+    "group",
     "due_at",
     "scheduled_at",
     "estimated_effort",
@@ -186,6 +187,8 @@ pub struct CreateRead {
     pub assignee: Option<String>,
     pub assigned_agent: Option<String>,
     pub auto_execute: bool,
+    /// The task is a group (WG-6402), set in the metadata when true.
+    pub group: bool,
     pub due_at: Option<Timestamp>,
     pub scheduled_at: Option<Timestamp>,
     /// `due_at` was given without an offset (a naive datetime).
@@ -222,6 +225,7 @@ pub fn read_create(dump: &Map<String, Value>) -> Result<CreateRead, WgError> {
         assignee: string_of(dump, "assignee"),
         assigned_agent: string_of(dump, "assigned_agent"),
         auto_execute: pyval::flag(dump.get("auto_execute")),
+        group: pyval::flag(dump.get("group")),
         due_at: time_of(dump, "due_at")?,
         scheduled_at: time_of(dump, "scheduled_at")?,
         due_naive: is_naive(dump, "due_at"),

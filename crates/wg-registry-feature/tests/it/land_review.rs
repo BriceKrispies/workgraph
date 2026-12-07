@@ -164,6 +164,13 @@ impl Fixture {
         git_sync(&mut self.app, &self.ctx, WS, Some("repo"), full).expect("sync");
     }
 
+    /// Syncs and returns how many commits the sync ingested.
+    fn sync_new_commits(&mut self, full: bool) -> i64 {
+        let value = git_sync(&mut self.app, &self.ctx, WS, Some("repo"), full).expect("sync");
+        let json = serde_json::to_value(&value).expect("sync result as JSON");
+        json[0]["new_commits"].as_i64().expect("new_commits")
+    }
+
     fn rows(&mut self, sql: &str, params: &[&str]) -> Vec<Vec<Raw>> {
         let statement = Statement {
             sql: sql.to_owned(),
@@ -396,4 +403,26 @@ fn the_integration_branch_is_set_shown_and_cleared() {
     assert_eq!(shown(&mut f).as_deref(), Some("integration"));
     f.set_integration("");
     assert_eq!(shown(&mut f), None);
+}
+
+/// WG-6537: a sync reads only the commits no earlier sync ingested. A sync that finds every ref
+/// where the last one left it reads none, and a sync after new commits ingests exactly those.
+#[test]
+fn sync_ingests_only_commits_it_has_not_seen() {
+    let mut f = Fixture::new("incremental");
+    assert_eq!(f.sync_new_commits(false), 1, "the initial commit");
+    assert_eq!(f.sync_new_commits(false), 0, "nothing changed");
+    assert_eq!(
+        f.sync_new_commits(true),
+        0,
+        "a full sync of an unchanged repository"
+    );
+    let repo = f.repo.clone();
+    commit(&repo, "a.txt", "one");
+    assert_eq!(f.sync_new_commits(false), 1, "one new commit");
+    commit(&repo, "b.txt", "two");
+    commit(&repo, "c.txt", "three");
+    assert_eq!(f.sync_new_commits(false), 2, "two new commits");
+    assert_eq!(f.sync_new_commits(false), 0, "nothing changed again");
+    assert_eq!(f.count("SELECT COUNT(*) FROM commits", &[]), 4);
 }

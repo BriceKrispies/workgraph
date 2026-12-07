@@ -119,6 +119,14 @@ pub fn git_sync(
 /// `GitService._repo_info`: the repository, its primary checkout, its refs and every key
 /// prefix its workspace's tasks use (the workspace prefix and the prefixes of existing keys).
 pub(crate) fn repo_state(app: &mut App, repository_id: Id) -> Result<RepoState, WgError> {
+    let mut state = repo_state_without_prefixes(app, repository_id)?;
+    state.prefixes = workspace_prefixes(app, state.workspace_id)?;
+    Ok(state)
+}
+
+/// [`repo_state`] with `prefixes` left empty. Loading every task of the workspace is the costly
+/// part, and only attribution reads the prefixes, so a sync that finds no new commit skips it.
+fn repo_state_without_prefixes(app: &mut App, repository_id: Id) -> Result<RepoState, WgError> {
     app.runtime.store.read(|session| {
         let repository = session
             .fetch::<Repository>(&RowKey::Repository(repository_id))?
@@ -137,10 +145,23 @@ pub(crate) fn repo_state(app: &mut App, repository_id: Id) -> Result<RepoState, 
             .into_iter()
             .map(|row| (row.name, row.sha))
             .collect();
+        Ok(RepoState {
+            workspace_id: repository.workspace_id,
+            prefixes: Vec::new(),
+            path,
+            known_refs,
+            repository,
+        })
+    })
+}
+
+/// The key prefixes a workspace's tasks use: the workspace prefix and the prefixes of existing keys.
+fn workspace_prefixes(app: &mut App, workspace_id: Id) -> Result<Vec<String>, WgError> {
+    app.runtime.store.read(|session| {
         let workspace = session
-            .workspace_by_id(repository.workspace_id)?
+            .workspace_by_id(workspace_id)?
             .ok_or_else(|| WgError::not_found("workspace not found"))?;
-        let world = session.task_world(Some(repository.workspace_id), &[])?;
+        let world = session.task_world(Some(workspace_id), &[])?;
         let mut prefixes: BTreeSet<String> = BTreeSet::new();
         prefixes.insert(workspace.key_prefix.to_uppercase());
         for task in world.tasks.tasks.values() {
@@ -150,13 +171,7 @@ pub(crate) fn repo_state(app: &mut App, repository_id: Id) -> Result<RepoState, 
                 prefixes.insert(prefix.to_uppercase());
             }
         }
-        Ok(RepoState {
-            workspace_id: repository.workspace_id,
-            prefixes: prefixes.into_iter().collect(),
-            path,
-            known_refs,
-            repository,
-        })
+        Ok(prefixes.into_iter().collect())
     })
 }
 
@@ -192,7 +207,7 @@ pub(crate) fn sync_repository(
         .stamps
         .stamp(context)?
         .require(&[Permission::GitIngest])?;
-    let state = repo_state(app, repository_id)?;
+    let mut state = repo_state_without_prefixes(app, repository_id)?;
     let git = Git {
         path: PathBuf::from(&state.path),
         timeout_ms: SYNC_TIMEOUT_MS,
@@ -233,7 +248,11 @@ pub(crate) fn sync_repository(
             .into_iter()
             .collect())
     })?;
-    let candidates = if refs.is_empty() {
+    // Every ref sits where the last sync left it, so every commit a ref reaches was ingested then:
+    // refs are recorded only after their commits are, so nothing is missing and git is not asked.
+    let refs_unchanged = changed.is_empty() && removed.is_empty();
+    let candidates = if refs.is_empty() || (!full && refs_unchanged && !state.known_refs.is_empty())
+    {
         Vec::new()
     } else if full || state.known_refs.is_empty() {
         git.rev_list_all().map_err(git_error)?
@@ -266,6 +285,9 @@ pub(crate) fn sync_repository(
     }
     let new_ids: Vec<Id> = new_commits.iter().map(|(id, _)| *id).collect();
     result.equivalences = detect_equivalences(app, context, &state, &new_ids)?;
+    if !new_ids.is_empty() {
+        state.prefixes = workspace_prefixes(app, state.workspace_id)?;
+    }
     result.links_created = attribute_commits(app, context, &git, &state, &new_ids)?;
     super::land_review::land_review(app, context, &git, &state)?;
     record_sync(

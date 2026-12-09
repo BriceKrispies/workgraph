@@ -325,7 +325,11 @@ fn run(state: &mut CliState, path: &[String], m: &ArgMatches) -> Result<(), CliF
             state.emit(&out, Some(&|c| note_line(c, "progress recorded")))
         }
         Some("comment") => {
-            let body = comment_body(m);
+            let read_stdin = || {
+                std::io::read_to_string(std::io::stdin())
+                    .map_err(|err| format!("cannot read stdin: {err}"))
+            };
+            let body = comment_body(m, &read_file, &read_stdin)?;
             let reference = option_text(m, "ref").unwrap_or_default();
             let actor = agent_actor(option_text(m, "--agent").as_deref(), &context)?;
             let out = service::task_comment(state.app()?, &actor, ws, &reference, &body)?;

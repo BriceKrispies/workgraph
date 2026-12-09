@@ -7301,11 +7301,26 @@
         },
         {
           "default": null,
-          "help": "Comment text.",
+          "help": "Comment text. Omit it when --file is given.",
           "kind": "argument",
           "name": "body",
           "nargs": 1,
-          "required": true,
+          "required": false,
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "File whose text is the comment, posted verbatim; `-` reads standard input. Instead of the body argument.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--file"
+          ],
+          "required": false,
+          "secondary_opts": [],
           "type": "str"
         },
         {

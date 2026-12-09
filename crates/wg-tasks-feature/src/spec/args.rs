@@ -506,10 +506,28 @@ pub fn progress_body(m: &ArgMatches) -> Result<Json, CliFailure> {
     }))
 }
 
-/// The `CommentCreate` of `task comment`.
-#[must_use]
-pub fn comment_body(m: &ArgMatches) -> Json {
-    json!({ "body": one(m, "body").unwrap_or_default() })
+/// The `CommentCreate` of `task comment`: the body argument, or with `--file` the file's text
+/// verbatim (`-` reads standard input). The text comes from one of the two, never both.
+pub fn comment_body(
+    m: &ArgMatches,
+    read_file: ReadFile<'_>,
+    read_stdin: &dyn Fn() -> Result<String, String>,
+) -> Result<Json, CliFailure> {
+    let text = match (one(m, "--file"), one(m, "body")) {
+        (Some(_), Some(_)) => {
+            return Err(CliFailure::fail(
+                "task comment takes a body or --file, not both",
+                2,
+            ));
+        }
+        (None, None) => return Err(CliFailure::fail("task comment needs a body or --file", 2)),
+        (None, Some(body)) => body,
+        (Some(path), None) if path == "-" => {
+            read_stdin().map_err(|message| CliFailure::fail(message, 1))?
+        }
+        (Some(path), None) => read_file(&path).map_err(|message| CliFailure::fail(message, 1))?,
+    };
+    Ok(json!({ "body": text }))
 }
 
 /// The `DependencyBody` of `task depend`.
@@ -577,6 +595,68 @@ mod tests {
             .subcommand_matches("update")
             .unwrap_or_else(|| panic!("the update subcommand"));
         update_body(m, &|_| Err("no file".to_owned())).unwrap_or_else(|_| panic!("a body"))
+    }
+
+    /// The `task comment` body the CLI builds for `argv`, with the given file and stdin readers.
+    fn comment_body_for(argv: &[&str]) -> Result<Json, CliFailure> {
+        let matches = command()
+            .try_get_matches_from(argv)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let m = matches
+            .subcommand_matches("comment")
+            .unwrap_or_else(|| panic!("the comment subcommand"));
+        let read = |path: &str| {
+            if path == "notes.md" {
+                Ok("| a | b |
+|---|---|
+`code`
+"
+                .to_owned())
+            } else {
+                Err(format!("cannot read {path}"))
+            }
+        };
+        comment_body(m, &read, &|| {
+            Ok("from stdin
+"
+            .to_owned())
+        })
+    }
+
+    #[test]
+    fn comment_takes_its_text_from_the_argument_a_file_or_stdin() {
+        let argument = comment_body_for(&["task", "comment", "WG-1", "plain"])
+            .unwrap_or_else(|_| panic!("a body"));
+        assert_eq!(argument["body"], json!("plain"));
+        let file = comment_body_for(&["task", "comment", "WG-1", "--file", "notes.md"])
+            .unwrap_or_else(|_| panic!("a body"));
+        assert_eq!(
+            file["body"],
+            json!(
+                "| a | b |
+|---|---|
+`code`
+"
+            )
+        );
+        let stdin = comment_body_for(&["task", "comment", "WG-1", "--file", "-"])
+            .unwrap_or_else(|_| panic!("a body"));
+        assert_eq!(
+            stdin["body"],
+            json!(
+                "from stdin
+"
+            )
+        );
+    }
+
+    #[test]
+    fn comment_refuses_no_text_both_forms_and_an_unreadable_file() {
+        assert!(comment_body_for(&["task", "comment", "WG-1"]).is_err());
+        assert!(
+            comment_body_for(&["task", "comment", "WG-1", "plain", "--file", "notes.md"]).is_err()
+        );
+        assert!(comment_body_for(&["task", "comment", "WG-1", "--file", "missing.md"]).is_err());
     }
 
     #[test]

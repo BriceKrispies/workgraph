@@ -1787,8 +1787,8 @@
       "input_schema": {
         "properties": {
           "hold_ttl": {
-            "default": 3600,
-            "description": "Seconds a held lease may go without a poll before it expires.",
+            "default": 120,
+            "description": "Seconds a held lease may go without a poll before it expires. Defaults to the kind's idle window, 120 seconds for heavy.",
             "minimum": 1,
             "title": "Hold Ttl",
             "type": "integer"

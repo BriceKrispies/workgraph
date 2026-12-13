@@ -249,7 +249,7 @@ fn a_waiter_whose_call_was_killed_rejoins_by_task_and_keeps_its_place() {
 fn capacity_lets_that_many_callers_hold_at_once() {
     let store = store("capacity");
     let now = service::now_ms();
-    service::configure(&store, "heavy", Some(2), None, now).expect("capacity");
+    service::configure(&store, "heavy", Some(2), None, None, now).expect("capacity");
     let mut standings = Vec::new();
     for task in ["WG-1", "WG-2", "WG-3"] {
         let entered = service::enter(&store, "heavy", &request(task, 60_000), now).expect("enter");
@@ -385,7 +385,7 @@ fn a_workgraph_job_waits_behind_an_agents_holder_and_runs_alone_after_it() {
 fn the_hold_limit_is_set_per_kind_and_marks_a_long_holder_overdue_in_status() {
     let store = store("limit");
     let now = service::now_ms();
-    service::configure(&store, "heavy", None, Some(Some(1_000)), now).expect("limit");
+    service::configure(&store, "heavy", None, Some(Some(1_000)), None, now).expect("limit");
     service::enter(&store, "heavy", &request("WG-1", 60_000), now).expect("holder");
     let later = now + 5_000;
     let queues = service::queues(&store, None, later).expect("queues");

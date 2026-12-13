@@ -6,7 +6,7 @@
       "input": {},
       "output": {
         "ok": {
-          "hold_ttl": 3600,
+          "hold_ttl": 120,
           "kind": "heavy",
           "label": "",
           "lease": null,
@@ -24,7 +24,7 @@
       },
       "output": {
         "ok": {
-          "hold_ttl": 3600,
+          "hold_ttl": 120,
           "kind": "heavy",
           "label": "cargo test",
           "lease": null,
@@ -41,7 +41,7 @@
       },
       "output": {
         "ok": {
-          "hold_ttl": 3600,
+          "hold_ttl": 120,
           "kind": "heavy",
           "label": "",
           "lease": "heavy-3",

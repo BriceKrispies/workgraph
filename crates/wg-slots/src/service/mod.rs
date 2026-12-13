@@ -22,7 +22,7 @@ use wg_types::WgError;
 use crate::spec::queue::{
     Activity, DEFAULT_CAPACITY, Finished, Join, Queue, Standing, finished_from_json, finished_json,
     join, kind_of_lease, queue_from_json, queue_json, release, settle, standing, touch_with,
-    with_capacity, with_hold_limit, with_program,
+    with_capacity, with_hold_limit, with_idle_window, with_program,
 };
 
 /// How long a change may wait for the lock before it gives up.
@@ -313,6 +313,7 @@ pub fn configure(
     kind: &str,
     capacity: Option<u32>,
     hold_limit_ms: Option<Option<i64>>,
+    idle_window_ms: Option<i64>,
     now: i64,
 ) -> Result<Changed<()>, WgError> {
     change(store, kind, now, |queue| {
@@ -322,6 +323,9 @@ pub fn configure(
         }
         if let Some(limit) = hold_limit_ms {
             next = with_hold_limit(&next, limit);
+        }
+        if let Some(idle) = idle_window_ms {
+            next = with_idle_window(&next, idle);
         }
         Ok((next, Vec::new(), ()))
     })

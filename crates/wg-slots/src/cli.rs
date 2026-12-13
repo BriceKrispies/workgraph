@@ -294,6 +294,21 @@ fn capacity(state: &mut CliState, store: &Store, m: &ArgMatches) -> Result<(), C
             }
         },
     };
+    let idle = match option_text(m, "--idle-window") {
+        None => None,
+        Some(text) => Some(
+            text.trim()
+                .parse::<i64>()
+                .ok()
+                .filter(|secs| *secs > 0)
+                .map(|secs| secs * 1000)
+                .ok_or_else(|| {
+                    WgError::validation(format!(
+                        "--idle-window must be a whole number of seconds above zero, not '{text}'"
+                    ))
+                })?,
+        ),
+    };
     let number = match one(m, "capacity") {
         None => None,
         Some(text) => Some(
@@ -308,8 +323,8 @@ fn capacity(state: &mut CliState, store: &Store, m: &ArgMatches) -> Result<(), C
                 })?,
         ),
     };
-    if number.is_some() || limit.is_some() {
-        let changed = service::configure(store, &kind, number, limit, now)?;
+    if number.is_some() || limit.is_some() || idle.is_some() {
+        let changed = service::configure(store, &kind, number, limit, idle, now)?;
         record(state, &changed.finished)?;
     }
     let queues = service::queues(store, Some(&kind), now)?;
@@ -318,12 +333,23 @@ fn capacity(state: &mut CliState, store: &Store, m: &ArgMatches) -> Result<(), C
         .first()
         .and_then(|queue| queue.hold_limit)
         .map(|ms| ms / 1000);
-    let document = wg_json::to_value(
-        &serde_json::json!({"kind": kind, "capacity": capacity, "hold_limit_secs": hold_limit}),
-    );
+    let idle_window = queues
+        .first()
+        .map_or(spec::queue::DEFAULT_IDLE_MS, |queue| queue.idle_window)
+        / 1000;
+    let document = wg_json::to_value(&serde_json::json!({
+        "kind": kind,
+        "capacity": capacity,
+        "hold_limit_secs": hold_limit,
+        "idle_window_secs": idle_window,
+    }));
     let limit_text = hold_limit.map_or_else(|| String::from("none"), |secs| format!("{secs}s"));
     state.emit(
         &document,
-        Some(&|_| format!("{kind}: capacity {capacity}, hold limit {limit_text}\n")),
+        Some(&|_| {
+            format!(
+                "{kind}: capacity {capacity}, hold limit {limit_text}, idle window {idle_window}s\n"
+            )
+        }),
     )
 }

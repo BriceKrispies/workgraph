@@ -24,6 +24,12 @@ pub const DEFAULT_HOLD_LIMIT_MS: i64 = 30 * 60 * 1000;
 /// waiter whose tool call was killed can rejoin by task key and keep its position.
 pub const DEFAULT_GRACE_MS: i64 = 15 * 60 * 1000;
 
+/// How long a lease without a holder process may go without a heartbeat or poll before it expires,
+/// in milliseconds. It is the hold ttl of a lease taken through the `slot_acquire` tool (which has
+/// no background holder) and the default for every kind; `slot capacity --idle-window` changes it
+/// per kind.
+pub const DEFAULT_IDLE_MS: i64 = 120 * 1000;
+
 /// What the process that holds a lease reports about its work, so a waiter can tell a slow
 /// holder from a hung one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -69,6 +75,9 @@ pub struct Queue {
     pub capacity: u32,
     /// Milliseconds a holder may hold before it is marked overdue; `None` marks nothing.
     pub hold_limit: Option<i64>,
+    /// Milliseconds a lease may go without a heartbeat or poll before it expires: the default hold
+    /// ttl of a lease taken through the `slot_acquire` tool.
+    pub idle_window: i64,
     pub next_seq: u64,
     /// In arrival order: this order is the FIFO.
     pub tickets: Vec<Ticket>,
@@ -160,6 +169,7 @@ impl Queue {
             kind: kind.to_owned(),
             capacity: capacity.max(1),
             hold_limit: Some(DEFAULT_HOLD_LIMIT_MS),
+            idle_window: DEFAULT_IDLE_MS,
             next_seq: 1,
             tickets: Vec::new(),
         }
@@ -387,6 +397,20 @@ pub fn with_hold_limit(queue: &Queue, limit_ms: Option<i64>) -> Queue {
     next
 }
 
+/// The queue with a new idle window in milliseconds (at least 1).
+#[must_use]
+pub fn with_idle_window(queue: &Queue, idle_ms: i64) -> Queue {
+    let mut next = queue.clone();
+    next.idle_window = idle_ms.max(1);
+    next
+}
+
+/// Whether a held ticket has gone so long without a heartbeat that it is stale: its idle time is at
+/// least half its hold ttl. A stale holder is about to expire unless something polls it.
+fn is_stale(ticket: &Ticket, now: i64) -> bool {
+    ticket.granted_at.is_some() && 2 * (now - ticket.heartbeat_at) >= ticket.hold_ttl
+}
+
 /// Where `lease` stands in `queue`. The position counts the waiting tickets ahead whose callers
 /// are still polling, so dormant tickets do not hold anyone back.
 #[must_use]
@@ -433,6 +457,7 @@ pub fn status_json(queue: &Queue, now: i64) -> Value {
             "hold_secs": hold_ms.map(secs),
             "overdue": held && queue.hold_limit.zip(hold_ms).is_some_and(|(limit, held_for)| held_for > limit),
             "idle_secs": secs(now - ticket.heartbeat_at),
+            "stale": is_stale(ticket, now),
             "expires_in_secs": secs(expires_at(ticket) - now),
             "cpu_secs": if reported { ticket.activity.cpu_ms.map(|ms| secs(i64::try_from(ms).unwrap_or(i64::MAX))) } else { None },
             "cpu_still_secs": if reported { ticket.cpu_changed_at.map(|at| secs(now - at)) } else { None },
@@ -464,7 +489,8 @@ pub fn status_json(queue: &Queue, now: i64) -> Value {
         "kind": queue.kind,
         "capacity": queue.capacity,
         "hold_limit_secs": queue.hold_limit.map(secs),
-        "free": (queue.capacity as usize).saturating_sub(holders.len()),
+        "idle_window_secs": secs(queue.idle_window),
+        "free":(queue.capacity as usize).saturating_sub(holders.len()),
         "holders": holders,
         "queue": waiting,
     })
@@ -541,6 +567,7 @@ pub fn queue_json(queue: &Queue) -> Value {
         "kind": queue.kind,
         "capacity": queue.capacity,
         "hold_limit": queue.hold_limit,
+        "idle_window": queue.idle_window,
         "next_seq": queue.next_seq,
         "tickets": tickets,
     })
@@ -556,6 +583,9 @@ pub fn queue_from_json(kind: &str, value: &Value) -> Result<Queue, WgError> {
     );
     if let Some(limit) = value.get("hold_limit") {
         queue.hold_limit = limit.as_i64();
+    }
+    if let Some(idle) = value.get("idle_window").and_then(Value::as_i64) {
+        queue.idle_window = idle.max(1);
     }
     queue.next_seq = value
         .get("next_seq")
@@ -839,5 +869,66 @@ mod tests {
             status_json(&unlimited, 99_000)["holders"][0]["overdue"],
             false
         );
+    }
+
+    #[test]
+    fn a_tool_lease_with_no_heartbeat_expires_after_the_idle_window_and_the_next_waiter_starts() {
+        // The slot_acquire tool joins with the kind's idle window as its hold ttl.
+        let idle = DEFAULT_IDLE_MS;
+        let request = Join {
+            task: Some(String::from("WG-1")),
+            label: String::new(),
+            wait_ttl_ms: 300_000,
+            hold_ttl_ms: idle,
+            grace_ms: 0,
+        };
+        let queue = Queue::empty("heavy", 1);
+        let (queue, a) = join(&queue, &request, 0);
+        let (queue, _) = settle(&queue, 0);
+        let (queue, b) = join(&queue, &request_for("WG-2", idle), 1_000);
+        // The waiter polls; the tool holder never does.
+        let queue = touch(&queue, &b, idle).expect("waiter polls");
+        let (queue, done) = settle(&queue, idle + 1);
+        assert_eq!(done.len(), 1, "only the idle holder expires");
+        assert_eq!(done[0].lease, a);
+        assert_eq!(done[0].outcome, Outcome::Expired);
+        assert_eq!(super::standing(&queue, &b, idle + 1), Standing::Held);
+    }
+
+    #[test]
+    fn a_tool_lease_that_is_polled_keeps_its_slot_and_is_flagged_stale_before_it_expires() {
+        let idle = DEFAULT_IDLE_MS;
+        let request = Join {
+            task: None,
+            label: String::new(),
+            wait_ttl_ms: 300_000,
+            hold_ttl_ms: idle,
+            grace_ms: 0,
+        };
+        let queue = Queue::empty("heavy", 1);
+        let (queue, a) = join(&queue, &request, 0);
+        let (queue, _) = settle(&queue, 0);
+        // Half the idle window without a poll: stale, still held.
+        let status = status_json(&queue, idle / 2);
+        assert_eq!(status["holders"][0]["stale"], true);
+        assert_eq!(status["holders"][0]["idle_secs"], 60.0);
+        assert_eq!(status["holders"][0]["expires_in_secs"], 60.0);
+        assert_eq!(status["idle_window_secs"], 120.0);
+        // A poll before the window ends renews the lease and clears the flag.
+        let queue = touch(&queue, &a, idle / 2).expect("poll");
+        let status = status_json(&queue, idle / 2 + 1_000);
+        assert_eq!(status["holders"][0]["stale"], false);
+        let (_, done) = settle(&queue, idle / 2 + idle - 1);
+        assert!(done.is_empty());
+    }
+
+    fn request_for(task: &str, hold_ttl_ms: i64) -> Join {
+        Join {
+            task: Some(task.to_owned()),
+            label: String::new(),
+            wait_ttl_ms: 300_000,
+            hold_ttl_ms,
+            grace_ms: 0,
+        }
     }
 }

@@ -71,6 +71,11 @@ wg-oversight-feature::service Shell
 wg-oversight-feature::cli Shell
 wg-oversight-feature::http Shell
 wg-oversight-feature::mcp Shell
+wg-slots Shell
+wg-slots::spec Pure
+wg-slots::service Shell
+wg-slots::cli Shell
+wg-slots::mcp Shell
 wg-exec Core
 wg-exec-feature Shell
 wg-exec-feature::spec Pure

@@ -25,7 +25,8 @@ pub use alive::process_alive;
 pub use env::base_environment;
 pub use resolve::{resolve_executable, resolve_executable_in};
 pub use run::{Cancel, run_capture, run_process};
-pub use spawn::{Spawn, creation_flags_for};
+pub use spawn::{Spawn, creation_flags_for, stop_std_handles_inheritance};
+pub use tree::TreeGuard;
 pub use wg_procspec::{
     CaptureLimits, CaptureResult, LineOptions, ProcError, ProcessResult, ProcessSpec,
     SAFE_ENV_KEYS, base_environment_from,

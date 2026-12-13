@@ -58,6 +58,7 @@ wg-telemetry = { path = "../wg-telemetry" }
 wg-verify-feature = { path = "../wg-verify-feature" }
 wg-demo-feature = { path = "../wg-demo-feature" }
 wg-oversight-feature = { path = "../wg-oversight-feature" }
+wg-slots = { path = "../wg-slots" }
 wg-server = { path = "../wg-server" }
 ureq = "3.5"
 serde_json = { version = "1", features = ["preserve_order"] }

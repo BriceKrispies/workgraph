@@ -54,6 +54,7 @@ process holds the write lock. The same 5-second bound applies to the endpoint pr
 | `claude` | `install [--mcp]`, `uninstall`, `status`, `replay`, `bind`, `unbind`, `sessions`, `mcp-config`, `hook` |
 | `config` | `show`, `path`, `validate`, `migrate`, `set` |
 | `ps` | `[--watch] [--interval SECS] [--root DIR]... [--gpu-queue DIR] [--idle-min N] [--queue-min N] [--log-idle-min N] [--tree-idle-min N] [--min-free-gb G] [--sat-pct P] [--sat-min N] [--hog-min N] [--all]` (see [Oversight](#oversight-ps)) |
+| `slot` | `acquire [--kind K] [--task KEY] [--label TEXT] [--timeout SECS] [--ttl SECS] [--owner-pid PID]`, `run [--kind K] [--task KEY] [--label TEXT] [--timeout SECS] [--ttl SECS] -- CMD ARGS...`, `release LEASE`, `heartbeat LEASE`, `status [--kind K]`, `capacity [--kind K] [N] [--hold-limit SECS]`, `hold LEASE` (started by `acquire`) (see [Heavy-slot queue](#heavy-slot-queue-slot)) |
 | `ui` | `open [PAGE]`: open a page of the web UI in the default browser, starting `workgraph serve` if nothing answers (see [below](#ui-open)); `screenshot [PAGE]`: capture a page of the running web UI to a PNG (see [below](#ui-screenshots)) |
 | `backup`, `restore` | consistent online backup zip; verified restore with safety copy and forward migration |
 | `export`, `import` | `export workspace FILE.jsonl`, `export analytics`; `import FILE.jsonl` |
@@ -334,6 +335,104 @@ overrides this), then `--settle` seconds. The server address comes from the conf
 The graph page reads its filters from the URL: `project`, `repo`, `open=1` (hide accepted and cancelled
 tasks), `linked=1` (only tasks with a dependency, parent or relation edge) and `relations=0`. Tasks with no
 dependency or parent edge are laid out in a grid below the dependency layers.
+
+## Heavy-slot queue (`slot`)
+
+The machine-wide queue behind the rule "one heavy job at a time". Builds, test runs and app runs
+(a *kind* of slot, `heavy` by default) join a first-in-first-out queue and are started in turn,
+instead of each agent polling for running processes and giving up. A kind has a capacity (1 unless
+`slot capacity` says otherwise): that many callers hold the slot at once. The queue is a set of
+files under `slots/` in the data directory, changed under a lock, so it works across every
+`workgraph` process and session on the machine and needs no running daemon.
+
+### Running work: `slot run`
+
+`slot run [--kind K] [--task KEY] [--label TEXT] [--timeout SECS] [--ttl SECS] -- CMD ARGS...` is the
+normal way. It waits for its turn, runs the command, forwards its output, and gives the slot back
+when the command exits, however it exits. The command and everything it starts run in a Job Object
+(a process group elsewhere), so when `slot run` itself dies the whole tree dies and the lease frees;
+processes a command leaves behind after it exits end with it. The exit code is the command's. The
+label defaults to the command line. While the command runs, `run` heartbeats the lease every few
+seconds and reports the tree's CPU time and output with each beat; `--ttl` (default 60) is how long
+a lease survives without a heartbeat. `--timeout` cancels the ticket and exits 3 (resource busy)
+when the wait passes it.
+
+**Agents: run `slot run` in the background and watch it.** An agent's tool call is killed after
+about ten minutes, and a queue can be longer than that. Start `slot run` as a background job (with
+the tool's background option), read its output when it ends, and do not block one call on a long
+wait. If a call is killed anyway, run the same `slot run --task KEY ...` again: a ticket that is no
+longer polled keeps its place for 15 minutes, and a new request for the same task key takes that
+ticket back, with its original position, instead of joining at the back. Always pass `--task`.
+
+### Nested calls
+
+`slot run` gives its command the lease in the environment variable `WORKGRAPH_SLOT_LEASE`. A
+`slot run` or `slot acquire` that finds a *held* lease of its own kind in that variable runs at once
+and queues for nothing, so a script under `slot run` can call `slot run` (or a tool that does)
+without deadlocking on its own slot. The variable of a released or expired lease, or of another
+kind, is ignored. Do not wait for a Workgraph job (`workgraph stack verify`, verification runs)
+from inside a `slot run`: those jobs run in the daemon, which takes the same slot, and would queue
+behind the very command waiting for them.
+
+### Holding without a command: `slot acquire` and `slot release`
+
+Use these only where `slot run` with a script cannot work (a sequence of separate tool calls that
+must share one hold). `slot acquire [--kind K] [--task KEY] [--label TEXT] [--timeout SECS] [--ttl SECS] [--owner-pid PID]`
+waits for its turn, starts a small background holder process (`slot hold`) that owns the lease and
+heartbeats it, and prints the lease id (for example `heavy-12`; `--json` prints the lease and the time
+waited). The lease lives exactly as long as that holder process: it does not depend on the agent
+that asked for it being in a call or thinking, and a holder that is killed stops heartbeating, so the
+lease expires within a minute and the next waiter starts. The holder ends, and releases, when
+`slot release LEASE` runs, when `--ttl` seconds (default 3600) have passed, or when the process
+`--owner-pid` names ends. Export `WORKGRAPH_SLOT_LEASE=<lease>` in the shell that does the work so
+that a later `slot run` there runs at once. A lease gone (released, expired, never issued) is
+refused with exit 4. Inside a held slot, `acquire` prints `<lease>:nested`, which `release` and
+`heartbeat` accept and ignore.
+
+### Looking and configuring
+
+- `slot heartbeat LEASE` keeps a lease alive and reports `held`, `waiting at position N` or `gone`.
+- `slot status [--kind K]` shows, per kind, the capacity and hold limit, the holders and the
+  waiting queue, each with its task key, label, wait and hold time and the time left before its
+  lease expires. A holder past the hold limit is marked `OVERDUE`. A holder started by `slot run`
+  also shows its command tree's CPU time and output (`cpu 412.5s (still 3.0s), output 18200 bytes
+  (still 40.0s)`), with how long each has stood still, so a waiter can tell a slow build from a
+  hung one. A ticket nobody polls any more shows as `dormant` until it is taken back or its grace
+  ends. A per-task summary of finished leases follows (count, total and longest wait, total and
+  longest hold, longest hold first). `--json` returns the same document.
+- `slot capacity [--kind K] [N] [--hold-limit SECS]` prints or sets the capacity and the hold limit
+  of a kind (default 1800 s; 0 turns the overdue mark off). The limit only marks: nothing is
+  killed. Lowering the capacity never evicts a holder.
+
+A waiting caller touches its ticket every second; a waiting ticket not touched for 30 seconds is
+dormant: it keeps its place for 15 minutes but is never granted the slot, so a waiter that died does
+not block those behind it. A held lease not touched within its ttl expires and the next waiter
+starts. `--kind` is 1 to 32 characters of `a-z`, `0-9`, `-` and `_`. A waiting `run` or `acquire`
+prints its queue position and the holder to standard error.
+
+### Time budgets start when the slot is granted
+
+A test budget measures work, not queueing. `tools/check.py` re-runs itself under `workgraph slot run
+--kind heavy` when the installed `workgraph` has `slot` (skip with `--no-slot`; `--task KEY` records
+the wait and hold on a task), so its 120 s test budgets begin inside the granted slot. Another
+repository's test script does the same by being started as `workgraph slot run -- scripts/test.sh`
+(for Noema, the 60 s cap of `scripts/test.sh` then counts granted time only).
+
+### Workgraph's own heavy jobs
+
+Verification runs (the `verify` job and the verification an agent run ends with) and stack
+integration and verification take the same `heavy` slot before they start and give it back when
+they finish, so they never overlap an agent's holder. A job inside another job's slot takes no
+second ticket.
+
+### Wait and hold times
+
+When a lease ends (released, expired or abandoned) and its ticket named a task (`--task`), the wait
+and hold time are recorded on that task as the numeric metrics `slot_wait_secs` and
+`slot_hold_secs`, one round per lease (the round is the lease id), so `workgraph task metrics
+series --metric 'slot_*' WG-12` shows them and the per-task summary of `slot status` sums them. A
+task that cannot be written to (unknown key, no permission) only produces a warning. The same queue
+is served by the `slot_status`, `slot_acquire` and `slot_release` MCP tools (see [MCP](mcp.md)).
 
 ## Oversight (`ps`)
 

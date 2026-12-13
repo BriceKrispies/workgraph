@@ -1,0 +1,75 @@
+{
+  "base": {},
+  "cases": [
+    {
+      "id": "base",
+      "input": {},
+      "output": {
+        "ok": {
+          "hold_ttl": 3600,
+          "kind": "heavy",
+          "label": "",
+          "lease": null,
+          "task": null,
+          "wait_ttl": 300,
+          "workspace": null
+        }
+      }
+    },
+    {
+      "id": "task:label",
+      "input": {
+        "task": "WG-5",
+        "label": "cargo test"
+      },
+      "output": {
+        "ok": {
+          "hold_ttl": 3600,
+          "kind": "heavy",
+          "label": "cargo test",
+          "lease": null,
+          "task": "WG-5",
+          "wait_ttl": 300,
+          "workspace": null
+        }
+      }
+    },
+    {
+      "id": "poll:lease",
+      "input": {
+        "lease": "heavy-3"
+      },
+      "output": {
+        "ok": {
+          "hold_ttl": 3600,
+          "kind": "heavy",
+          "label": "",
+          "lease": "heavy-3",
+          "task": null,
+          "wait_ttl": 300,
+          "workspace": null
+        }
+      }
+    },
+    {
+      "id": "wrong:wait_ttl:string",
+      "input": {
+        "wait_ttl": "x"
+      },
+      "output": {
+        "errors": [
+          {
+            "input": "x",
+            "loc": [
+              "wait_ttl"
+            ],
+            "msg": "Input should be a valid integer, unable to parse string as an integer",
+            "type": "int_parsing"
+          }
+        ]
+      }
+    }
+  ],
+  "kind": "mcp",
+  "tool": "slot_acquire"
+}

@@ -42,6 +42,7 @@ pub const FEATURES: &[&Feature] = &[
     &wg_verify_feature::FEATURE,
     &wg_demo_feature::FEATURE,
     &wg_oversight_feature::FEATURE,
+    &wg_slots::FEATURE,
 ];
 
 /// The implemented groups that predate the feature descriptor, in CLI help order.

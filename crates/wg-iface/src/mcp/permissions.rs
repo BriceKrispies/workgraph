@@ -37,7 +37,8 @@ pub fn tool_permissions(name: &str) -> Option<&'static [Permission]> {
         "run_start" => &[Permission::RunStart],
         "run_cancel" => &[Permission::RunCancel],
         "git_get_changes" | "git_get_task_diff" => &[Permission::GitRead],
-        "oversight_ps" => &[Permission::WorkspaceRead],
+        "oversight_ps" | "slot_status" => &[Permission::WorkspaceRead],
+        "slot_acquire" | "slot_release" => &[Permission::TaskWrite],
         _ => return None,
     })
 }

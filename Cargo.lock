@@ -2409,6 +2409,7 @@ dependencies = [
  "wg-render",
  "wg-runtime",
  "wg-server",
+ "wg-slots",
  "wg-stacks-feature",
  "wg-tasks-feature",
  "wg-telemetry",
@@ -2803,6 +2804,7 @@ dependencies = [
  "wg-registry",
  "wg-registry-feature",
  "wg-runtime",
+ "wg-slots",
  "wg-stacks-feature",
  "wg-store",
  "wg-tasks-feature",
@@ -3049,6 +3051,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "wg-slots"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "serde_json",
+ "wg-iface",
+ "wg-json",
+ "wg-metrics",
+ "wg-proc",
+ "wg-registry-feature",
+ "wg-runtime",
+ "wg-tasks-feature",
+ "wg-types",
+]
+
+[[package]]
 name = "wg-stacks"
 version = "0.1.0"
 dependencies = [
@@ -3078,6 +3096,7 @@ dependencies = [
  "wg-render",
  "wg-rows",
  "wg-runtime",
+ "wg-slots",
  "wg-stacks",
  "wg-store",
  "wg-tasks",
@@ -3307,6 +3326,7 @@ dependencies = [
  "wg-render",
  "wg-rows",
  "wg-runtime",
+ "wg-slots",
  "wg-store",
  "wg-tasks",
  "wg-types",

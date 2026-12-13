@@ -241,6 +241,9 @@ fn load_auto_accept(
 
 /// Runs the checks that apply to a task against its current revisions. The reply is the
 /// `VerificationRunOut` document; `cancel` is polled while a check runs.
+///
+/// The run takes the machine-wide heavy slot first (see `workgraph slot`), so a verification never
+/// overlaps an agent's build or test run; the checks' own time limits start once it holds it.
 pub fn run(
     app: &mut App,
     context: &RequestContext,
@@ -248,6 +251,24 @@ pub fn run(
     cancel: Option<Cancel<'_>>,
 ) -> Result<Value, WgError> {
     app.require_permission(context, Permission::VerifyRun)?;
+    let never = || false;
+    let probe: &dyn Fn() -> bool = match cancel {
+        Some(probe) => probe,
+        None => &never,
+    };
+    let slot =
+        wg_slots::service::job::JobSlot::enter(app, Some(input.task), "verification run", probe)?;
+    let out = run_checks(app, context, input, cancel);
+    slot.finish(app, context);
+    out
+}
+
+fn run_checks(
+    app: &mut App,
+    context: &RequestContext,
+    input: &RunInput<'_>,
+    cancel: Option<Cancel<'_>>,
+) -> Result<Value, WgError> {
     let scope = app.workspace_or_all(input.workspace)?;
     let request = RunRequest {
         scope,

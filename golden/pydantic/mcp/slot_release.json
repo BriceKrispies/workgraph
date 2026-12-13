@@ -1,0 +1,37 @@
+{
+  "base": {
+    "lease": "heavy-1"
+  },
+  "cases": [
+    {
+      "id": "base",
+      "input": {
+        "lease": "heavy-1"
+      },
+      "output": {
+        "ok": {
+          "lease": "heavy-1",
+          "workspace": null
+        }
+      }
+    },
+    {
+      "id": "missing:lease",
+      "input": {},
+      "output": {
+        "errors": [
+          {
+            "input": {},
+            "loc": [
+              "lease"
+            ],
+            "msg": "Field required",
+            "type": "missing"
+          }
+        ]
+      }
+    }
+  ],
+  "kind": "mcp",
+  "tool": "slot_release"
+}

@@ -9,7 +9,7 @@ use crate::spawn::Spawn;
 const REAP_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Owns whatever is needed to terminate a started child and its descendants.
-pub(crate) struct TreeGuard {
+pub struct TreeGuard {
     #[cfg(windows)]
     job: Option<windows_job::Job>,
 }
@@ -18,7 +18,8 @@ impl TreeGuard {
     /// Take control of a freshly spawned child. On Windows the child is put in a Job Object that
     /// kills everything in it when the guard is dropped. There is a tiny window between spawn and
     /// assignment in which the child could already have created a grandchild; it is not covered.
-    pub(crate) fn attach(child: &std::process::Child) -> Self {
+    #[must_use]
+    pub fn attach(child: &std::process::Child) -> Self {
         #[cfg(windows)]
         {
             Self {
@@ -33,7 +34,9 @@ impl TreeGuard {
     }
 
     /// Terminate the child and its descendants and reap the child.
-    pub(crate) fn kill_tree(&self, child: &mut std::process::Child) -> io::Result<()> {
+    /// # Errors
+    /// Waiting on the child failed.
+    pub fn kill_tree(&self, child: &mut std::process::Child) -> io::Result<()> {
         if child.try_wait()?.is_some() {
             // The leader is gone but descendants may remain; still sweep them.
             self.sweep(child);
@@ -49,6 +52,21 @@ impl TreeGuard {
         }
         let _ = child.kill();
         child.wait().map(|_| ())
+    }
+
+    /// The CPU time, in milliseconds, used so far by every process of the tree (user plus kernel
+    /// time of the Job Object, including processes that already ended). `None` where the platform
+    /// keeps no such total or the child could not be put in a job.
+    #[must_use]
+    pub fn cpu_ms(&self) -> Option<u64> {
+        #[cfg(windows)]
+        {
+            self.job.as_ref().and_then(windows_job::Job::cpu_ms)
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
     }
 
     #[cfg(windows)]
@@ -122,8 +140,9 @@ mod windows_job {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-        SetInformationJobObject, TerminateJobObject,
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
+        QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
     };
 
     /// A Job Object handle with `KILL_ON_JOB_CLOSE`, closed on drop.
@@ -162,6 +181,31 @@ mod windows_job {
             // duration of the call (`as_raw_handle` borrows it).
             let assigned = unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle()) };
             (assigned != 0).then_some(job)
+        }
+
+        /// User plus kernel time of every process the job has held, in milliseconds.
+        pub(super) fn cpu_ms(&self) -> Option<u64> {
+            // SAFETY: the struct is plain old data for which all-zero is a valid value.
+            let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
+            let size = u32::try_from(std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>())
+                .ok()?;
+            // SAFETY: `self.0` is a live job handle owned by `self`; the pointer and size
+            // describe `info`, which outlives the call; the returned length is not wanted.
+            let read = unsafe {
+                QueryInformationJobObject(
+                    self.0,
+                    JobObjectBasicAccountingInformation,
+                    std::ptr::from_mut(&mut info).cast::<c_void>(),
+                    size,
+                    std::ptr::null_mut(),
+                )
+            };
+            if read == 0 {
+                return None;
+            }
+            // The totals are in 100-nanosecond units.
+            let total = info.TotalUserTime.checked_add(info.TotalKernelTime)?;
+            u64::try_from(total / 10_000).ok()
         }
 
         /// Kill every process in the job.

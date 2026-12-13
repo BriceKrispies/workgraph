@@ -1,0 +1,27 @@
+{
+  "base": {},
+  "cases": [
+    {
+      "id": "base",
+      "input": {},
+      "output": {
+        "ok": {
+          "kind": null
+        }
+      }
+    },
+    {
+      "id": "kind:gpu",
+      "input": {
+        "kind": "gpu"
+      },
+      "output": {
+        "ok": {
+          "kind": "gpu"
+        }
+      }
+    }
+  ],
+  "kind": "mcp",
+  "tool": "slot_status"
+}

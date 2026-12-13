@@ -7,7 +7,8 @@
 
 #![allow(clippy::expect_used)]
 
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -391,4 +392,71 @@ fn the_hold_limit_is_set_per_kind_and_marks_a_long_holder_overdue_in_status() {
     let status = status_document(&queues, &[], later);
     assert_eq!(status["slots"][0]["hold_limit_secs"], 1.0);
     assert_eq!(status["slots"][0]["holders"][0]["overdue"], true);
+}
+
+/// Writes an executable named `file` into `dir`, the way a tool on `PATH` would be found.
+fn make_tool(dir: &Path, file: &str) -> PathBuf {
+    let path = dir.join(file);
+    std::fs::write(&path, b"x").expect("write tool");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    path
+}
+
+#[test]
+fn a_bare_program_resolves_to_the_first_match_on_the_callers_path_and_shows_in_status() {
+    let first = scratch("resolve-first");
+    let second = scratch("resolve-second");
+    let tool = if cfg!(windows) {
+        "wgtool.cmd"
+    } else {
+        "wgtool"
+    };
+    let in_first = make_tool(&first, tool);
+    let in_second = make_tool(&second, tool);
+    // The caller's PATH lists `second` first, so that copy must win, whatever the OS would search first.
+    let path = std::env::join_paths([&second, &first]).expect("join PATH");
+    let found = service::resolve_program_in(
+        "wgtool",
+        Some(path.as_os_str()),
+        Some(OsStr::new(".EXE;.CMD")),
+    )
+    .expect("resolve");
+    assert!(
+        found
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&in_second.to_string_lossy()),
+        "{found:?}"
+    );
+    assert_ne!(found, in_first);
+
+    let missing = service::resolve_program_in("no-such-tool", Some(path.as_os_str()), None);
+    assert!(
+        missing.is_err(),
+        "a missing program is refused before anything starts"
+    );
+
+    let store = store("resolve-status");
+    let now = service::now_ms();
+    let (lease, _) = service::enter(&store, "heavy", &request("WG-1", 60_000), now)
+        .expect("enter")
+        .value;
+    service::record_program(&store, &lease, &found.display().to_string()).expect("record");
+    let status = status_document(
+        &service::queues(&store, None, now).expect("queues"),
+        &[],
+        now,
+    );
+    let shown = status["slots"][0]["holders"][0]["program"]
+        .as_str()
+        .expect("program shown");
+    assert!(
+        shown.eq_ignore_ascii_case(&found.display().to_string()),
+        "{shown}"
+    );
+    let text = wg_slots::spec::view::status_text(&status);
+    assert!(text.contains("runs "), "{text}");
 }

@@ -123,6 +123,9 @@ pub fn status_text(document: &Value) -> String {
                 row["expires_in_secs"],
                 activity_text(row)
             ));
+            if let Some(program) = row["program"].as_str() {
+                out.push_str(&format!("          runs {program}\n"));
+            }
         }
         for row in slot["queue"].as_array().into_iter().flatten() {
             let place = if row["position"].is_null() {

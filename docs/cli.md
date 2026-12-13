@@ -357,6 +357,14 @@ seconds and reports the tree's CPU time and output with each beat; `--ttl` (defa
 a lease survives without a heartbeat. `--timeout` cancels the ticket and exits 3 (resource busy)
 when the wait passes it.
 
+The program is resolved the way the caller's shell resolves it: the first match on the caller's
+`PATH`, with `PATHEXT` on Windows, before anything starts. It is not handed to Windows as a bare name,
+because `CreateProcess` searches `C:\Windows\System32` before `PATH`, and a bare `bash` would start
+WSL's `bash.exe` even from Git Bash. `slot run` prints the resolved path when the command starts
+(`workgraph slot: 'bash' runs C:\Program Files\Git\usr\bin\bash.exe`), and `slot status` shows it
+on the holder as `runs <path>`. A name with a directory part is used as given, and a name found
+nowhere fails before the command starts.
+
 **Agents: run `slot run` in the background and watch it.** An agent's tool call is killed after
 about ten minutes, and a queue can be longer than that. Start `slot run` as a background job (with
 the tool's background option), read its output when it ends, and do not block one call on a long
@@ -395,8 +403,8 @@ refused with exit 4. Inside a held slot, `acquire` prints `<lease>:nested`, whic
 - `slot status [--kind K]` shows, per kind, the capacity and hold limit, the holders and the
   waiting queue, each with its task key, label, wait and hold time and the time left before its
   lease expires. A holder past the hold limit is marked `OVERDUE`. A holder started by `slot run`
-  also shows its command tree's CPU time and output (`cpu 412.5s (still 3.0s), output 18200 bytes
-  (still 40.0s)`), with how long each has stood still, so a waiter can tell a slow build from a
+  also shows the resolved path of its program (`runs <path>`) and its command tree's CPU time and
+  output (`cpu 412.5s (still 3.0s), output 18200 bytes (still 40.0s)`), with how long each has stood still, so a waiter can tell a slow build from a
   hung one. A ticket nobody polls any more shows as `dormant` until it is taken back or its grace
   ends. A per-task summary of finished leases follows (count, total and longest wait, total and
   longest hold, longest hold first). `--json` returns the same document.

@@ -58,6 +58,8 @@ pub struct Ticket {
     pub activity: Activity,
     pub cpu_changed_at: Option<i64>,
     pub out_at: Option<i64>,
+    /// The executable the holder's command was resolved to (its full path), once it has started.
+    pub program: Option<String>,
 }
 
 /// The queue of one kind.
@@ -225,6 +227,7 @@ pub fn join(queue: &Queue, request: &Join, now: i64) -> (Queue, String) {
         activity: Activity::default(),
         cpu_changed_at: None,
         out_at: None,
+        program: None,
     });
     (next, lease)
 }
@@ -300,6 +303,19 @@ pub fn settle(queue: &Queue, now: i64) -> (Queue, Vec<Finished>) {
         }
     }
     (next, gone)
+}
+
+/// Records the executable a held lease's command was resolved to, so `slot status` can show it.
+/// Refused when the lease is not in the queue.
+pub fn with_program(queue: &Queue, lease: &str, program: &str) -> Result<Queue, WgError> {
+    let mut next = queue.clone();
+    match next.tickets.iter_mut().find(|ticket| ticket.lease == lease) {
+        Some(ticket) => {
+            ticket.program = Some(program.to_owned());
+            Ok(next)
+        }
+        None => Err(gone(lease)),
+    }
 }
 
 /// Marks the lease alive: a waiting ticket gets a fresh wait ttl, a held one a fresh hold ttl.
@@ -422,6 +438,7 @@ pub fn status_json(queue: &Queue, now: i64) -> Value {
             "cpu_still_secs": if reported { ticket.cpu_changed_at.map(|at| secs(now - at)) } else { None },
             "output_bytes": if reported { Some(ticket.activity.out_bytes) } else { None },
             "output_still_secs": if reported { ticket.out_at.map(|at| secs(now - at)) } else { None },
+            "program": ticket.program,
         })
     };
     let holders: Vec<Value> = queue
@@ -516,6 +533,7 @@ pub fn queue_json(queue: &Queue) -> Value {
                 "out_bytes": ticket.activity.out_bytes,
                 "cpu_changed_at": ticket.cpu_changed_at,
                 "out_at": ticket.out_at,
+                "program": ticket.program,
             })
         })
         .collect();
@@ -581,6 +599,10 @@ pub fn queue_from_json(kind: &str, value: &Value) -> Result<Queue, WgError> {
             },
             cpu_changed_at: item.get("cpu_changed_at").and_then(Value::as_i64),
             out_at: item.get("out_at").and_then(Value::as_i64),
+            program: item
+                .get("program")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
         });
     }
     Ok(queue)

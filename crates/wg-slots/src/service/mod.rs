@@ -11,6 +11,7 @@
 pub mod job;
 pub mod record;
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,7 +22,7 @@ use wg_types::WgError;
 use crate::spec::queue::{
     Activity, DEFAULT_CAPACITY, Finished, Join, Queue, Standing, finished_from_json, finished_json,
     join, kind_of_lease, queue_from_json, queue_json, release, settle, standing, touch_with,
-    with_capacity, with_hold_limit,
+    with_capacity, with_hold_limit, with_program,
 };
 
 /// How long a change may wait for the lock before it gives up.
@@ -467,7 +468,9 @@ pub fn run_supervised(
     let Some((program, args)) = words.split_first() else {
         return Err(WgError::validation("slot run needs a command after --"));
     };
-    let mut command = wg_proc::Spawn::new(program);
+    let resolved = resolve_program(program)?;
+    let shown = resolved.display().to_string();
+    let mut command = wg_proc::Spawn::new(&resolved);
     command
         .args(args)
         .env(TOKEN_VAR, lease)
@@ -479,6 +482,11 @@ pub fn run_supervised(
         .spawn()
         .map_err(|err| WgError::workgraph(format!("cannot start '{program}': {err}")))?;
     drop(command);
+    let _ = record_program(store, lease, &shown);
+    {
+        let mut err = std::io::stderr().lock();
+        let _ = writeln!(err, "workgraph slot: '{program}' runs {shown}");
+    }
     let guard = wg_proc::TreeGuard::attach(&child);
     let bytes = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let mut pumps = Vec::new();
@@ -648,13 +656,43 @@ pub fn process_alive(pid: u32) -> bool {
     wg_proc::process_alive(pid)
 }
 
+/// Resolves a bare program name the way the caller's shell does: the first match on this process's
+/// `PATH`, with `PATHEXT` on Windows. Spawning the bare name instead would let Windows pick
+/// `System32` first (so `bash` would start WSL's `bash.exe` even under Git Bash). A name with a
+/// directory part is checked as given.
+pub fn resolve_program(program: &str) -> Result<PathBuf, WgError> {
+    let path = std::env::var_os("PATH");
+    let pathext = std::env::var_os("PATHEXT");
+    resolve_program_in(program, path.as_deref(), pathext.as_deref())
+}
+
+/// [`resolve_program`] with an explicit `PATH` and `PATHEXT`.
+pub fn resolve_program_in(
+    program: &str,
+    path: Option<&OsStr>,
+    pathext: Option<&OsStr>,
+) -> Result<PathBuf, WgError> {
+    wg_proc::resolve_executable_in(program, path, pathext)
+        .map_err(|err| WgError::workgraph(format!("cannot start '{program}': {err}")))
+}
+
+/// Records the resolved executable of a held lease, for `slot status`.
+pub fn record_program(store: &Store, lease: &str, program: &str) -> Result<(), WgError> {
+    let kind = kind_of_lease(lease)?;
+    change(store, &kind, now_ms(), |queue| {
+        Ok((with_program(queue, lease, program)?, Vec::new(), ()))
+    })
+    .map(|_| ())
+}
+
 /// Runs `words` with this process's console, with `token` as the lease the command runs under, and
 /// returns its exit code. Used where the caller already holds the slot and nothing queues.
 pub fn run_command(words: &[String], token: &str) -> Result<i32, WgError> {
     let Some((program, args)) = words.split_first() else {
         return Err(WgError::validation("slot run needs a command after --"));
     };
-    let mut child = wg_proc::Spawn::new(program);
+    let resolved = resolve_program(program)?;
+    let mut child = wg_proc::Spawn::new(&resolved);
     child.args(args).env(TOKEN_VAR, token);
     let status = child
         .status()

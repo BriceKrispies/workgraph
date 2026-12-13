@@ -72,3 +72,6 @@ analytics_bottlenecks
 automation_list
 automation_trigger
 oversight_ps
+slot_status
+slot_acquire
+slot_release

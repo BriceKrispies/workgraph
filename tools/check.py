@@ -11,6 +11,13 @@ that outlives it is killed with its process tree and fails as "test budget of 12
 (<step>)". Test binaries are built in their own unbudgeted step first, so the budget only covers
 running them. A check that does not fit the budget is cut from this gate, never given more time.
 
+The gate is heavy, so it takes the machine's heavy slot first: when the installed `workgraph` has
+`slot run`, the gate re-runs itself under `workgraph slot run --kind heavy`, and that queue is
+where it waits for its turn. The test budgets above are measured inside the granted slot, so they
+count only the time the gate actually runs, never the time it queued. A run that is already inside
+a slot (the token variable below is set), `--no-slot`, or a `workgraph` without `slot` runs
+directly.
+
 Exits non-zero on the first failing step.
 """
 
@@ -29,6 +36,40 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # The wall-clock budget of one test run. It is a ceiling, not a default to raise.
 TEST_BUDGET_SECS = 120
+
+# The variable `workgraph slot run` sets for the command it runs: the lease the command holds.
+SLOT_TOKEN_VAR = "WORKGRAPH_SLOT_LEASE"
+
+
+def slot_command(argv, env, exe, has_slot, task=None):
+    """The command that re-runs this gate under the heavy slot, or None to run it directly.
+
+    `argv` is this script's own arguments, `env` the environment, `exe` the `workgraph` executable
+    (or None), `has_slot` whether that executable has the `slot` commands. The gate is not wrapped
+    when it already holds a slot (a lease is in the environment), when there is no `workgraph`, or
+    when the installed one predates `slot`.
+    """
+    if env.get(SLOT_TOKEN_VAR) or not exe or not has_slot:
+        return None
+    wrapped = [exe, "slot", "run", "--kind", "heavy", "--label", "tools/check.py"]
+    if task:
+        wrapped += ["--task", task]
+    return wrapped + ["--", sys.executable, str(Path(__file__).resolve()), *argv]
+
+
+def installed_has_slot(exe):
+    """Whether `exe` answers `slot status`, so it can queue and run commands."""
+    try:
+        done = subprocess.run(
+            [exe, "slot", "status", "--json"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
 
 
 def step(name: str, argv: list[str], cwd: Path = ROOT) -> None:
@@ -107,7 +148,16 @@ def main() -> None:
         action="store_true",
         help="also run `cargo test --workspace` (used by stack verification only)",
     )
+    parser.add_argument("--no-slot", action="store_true", help="run now instead of queueing for the heavy slot")
+    parser.add_argument("--task", help="the task key the gate runs for; its slot wait and hold time are recorded on it")
     args = parser.parse_args()
+    if not args.no_slot:
+        exe = shutil.which("workgraph")
+        own = [a for a in sys.argv[1:] if a != "--no-slot"]
+        wrapped = slot_command(own, os.environ, exe, bool(exe) and installed_has_slot(exe), args.task)
+        if wrapped:
+            print(f"==> waiting for the heavy slot: {' '.join(wrapped[:6])} ...", flush=True)
+            raise SystemExit(subprocess.run(wrapped, check=False).returncode)
     cargo = shutil.which("cargo") or "cargo"
     step("cargo fmt", [cargo, "fmt", "--all", "--check"])
     step("cargo clippy", [cargo, "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])

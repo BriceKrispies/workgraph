@@ -29,7 +29,7 @@ cargo test -p <crate>             # one crate's tests
 python tools/check.py --tests     # the gate: fmt, clippy, purity, cargo test, conformance check, web
 ```
 
-`tools/check.py` uses only the Python standard library to drive these steps. `--no-web` skips the
+`tools/check.py` takes the machine's heavy slot first (`workgraph slot run`, see [CLI](cli.md#heavy-slot-queue-slot)), so the 120 s budgets count the time the gate is granted, not the time it queued; `python -m unittest tools/test_check_slot.py` checks that no step starts before the slot. `tools/check.py` uses only the Python standard library to drive these steps. `--no-web` skips the
 frontend steps.
 
 ## The 120 s test budget

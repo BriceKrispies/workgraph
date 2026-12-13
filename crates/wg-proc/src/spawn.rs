@@ -138,6 +138,35 @@ impl DerefMut for Spawn {
     }
 }
 
+/// Stops this process's standard handles from being inherited by children (Windows). The daemon
+/// is started with its own stdio, but Windows also hands it every inheritable handle of this
+/// process: a `serve --ensure` whose output is a pipe would leave the daemon holding that pipe, so
+/// a caller waiting for the end of the output would wait for the daemon too (WG-5702).
+#[cfg(windows)]
+pub fn stop_std_handles_inheritance() {
+    use std::ffi::c_void;
+    /// `STD_INPUT_HANDLE`, `STD_OUTPUT_HANDLE` and `STD_ERROR_HANDLE` are `(DWORD)-10`, `-11`, `-12`.
+    const STD_HANDLES: [u32; 3] = [u32::MAX - 9, u32::MAX - 10, u32::MAX - 11];
+    const HANDLE_FLAG_INHERIT: u32 = 0x0000_0001;
+    unsafe extern "system" {
+        fn GetStdHandle(id: u32) -> *mut c_void;
+        fn SetHandleInformation(object: *mut c_void, mask: u32, flags: u32) -> i32;
+    }
+    for id in STD_HANDLES {
+        // SAFETY: `GetStdHandle` only reads its argument. `SetHandleInformation` changes only the
+        // inherit flag of the handle it is given; a missing or invalid handle makes it fail, which
+        // is ignored.
+        unsafe {
+            SetHandleInformation(GetStdHandle(id), HANDLE_FLAG_INHERIT, 0);
+        }
+    }
+}
+
+/// Stops this process's standard handles from being inherited by children. Only Windows has the
+/// problem; elsewhere children get exactly the descriptors they are given.
+#[cfg(not(windows))]
+pub fn stop_std_handles_inheritance() {}
+
 #[cfg(test)]
 mod tests {
     use super::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS, creation_flags_for};

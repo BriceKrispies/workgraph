@@ -1783,6 +1783,151 @@
       }
     },
     {
+      "description": "Join the machine-wide queue for a build, test or app run and get a lease. The answer is state held (start the work now) or queued with a position: call again with the lease to poll until it is held. Each call with the lease keeps the ticket alive; a waiting ticket not polled within wait_ttl seconds is dropped, and a held lease not polled or released within hold_ttl seconds expires so the next waiter starts. Release the lease with slot_release when the work ends.",
+      "input_schema": {
+        "properties": {
+          "hold_ttl": {
+            "default": 3600,
+            "description": "Seconds a held lease may go without a poll before it expires.",
+            "minimum": 1,
+            "title": "Hold Ttl",
+            "type": "integer"
+          },
+          "kind": {
+            "default": "heavy",
+            "description": "Slot kind (a queue); omit for heavy.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "description": "Text shown beside the lease in slot_status, for example what is being built.",
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string"
+          },
+          "lease": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A lease from an earlier slot_acquire: poll it instead of joining again.",
+            "title": "Lease"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Task key the work belongs to, such as WG-12; its wait and hold times are recorded on the task.",
+            "title": "Task"
+          },
+          "wait_ttl": {
+            "default": 300,
+            "description": "Seconds a waiting ticket may go without a poll before it is dropped.",
+            "minimum": 1,
+            "title": "Wait Ttl",
+            "type": "integer"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Workspace slug or id; omit for the default workspace",
+            "title": "Workspace"
+          }
+        },
+        "title": "slot_acquireArguments",
+        "type": "object"
+      },
+      "name": "slot_acquire",
+      "output_schema": {
+        "additionalProperties": true,
+        "title": "slot_acquireDictOutput",
+        "type": "object"
+      }
+    },
+    {
+      "description": "Give a slot lease back (or cancel it while it waits) so the next waiter starts at once. Returns the time the lease waited and held.",
+      "input_schema": {
+        "properties": {
+          "lease": {
+            "description": "The lease id slot_acquire returned, such as heavy-12.",
+            "title": "Lease",
+            "type": "string"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Workspace slug or id; omit for the default workspace",
+            "title": "Workspace"
+          }
+        },
+        "required": [
+          "lease"
+        ],
+        "title": "slot_releaseArguments",
+        "type": "object"
+      },
+      "name": "slot_release",
+      "output_schema": {
+        "additionalProperties": true,
+        "title": "slot_releaseDictOutput",
+        "type": "object"
+      }
+    },
+    {
+      "description": "Show the heavy-slot queues: for each kind the capacity, the holders and the waiting queue with task keys, labels and wait and hold times, plus the wait and hold time per task over finished leases.",
+      "input_schema": {
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only this kind of slot; omit for every kind.",
+            "title": "Kind"
+          }
+        },
+        "title": "slot_statusArguments",
+        "type": "object"
+      },
+      "name": "slot_status",
+      "output_schema": {
+        "additionalProperties": true,
+        "title": "slot_statusDictOutput",
+        "type": "object"
+      }
+    },
+    {
       "description": "Add a child task of the parent to its active stack (requires stack:write).",
       "input_schema": {
         "properties": {

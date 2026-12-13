@@ -1,0 +1,29 @@
+[package]
+name = "wg-slots"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "the heavy-slot queue: a machine-wide FIFO that lets one build, test or app run at a time per kind (CLI `slot`, MCP tools)"
+
+[lints]
+workspace = true
+
+[lib]
+# No doc examples: the doc-test run would only start rustdoc for zero tests.
+doctest = false
+
+[dependencies]
+wg-iface = { path = "../wg-iface" }
+wg-json = { path = "../wg-json" }
+wg-metrics = { path = "../wg-metrics" }
+wg-proc = { path = "../wg-proc" }
+wg-runtime = { path = "../wg-runtime" }
+wg-types = { path = "../wg-types" }
+clap = { version = "4.5", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions", "env", "string"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+wg-registry-feature = { path = "../wg-registry-feature" }
+wg-tasks-feature = { path = "../wg-tasks-feature" }

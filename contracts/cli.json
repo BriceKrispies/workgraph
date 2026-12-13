@@ -6561,6 +6561,341 @@
       ]
     },
     {
+      "command": "workgraph slot acquire",
+      "params": [
+        {
+          "choices": null,
+          "default": "heavy",
+          "envvar": null,
+          "help": "The kind of slot to queue for. Defaults to heavy.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--kind"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "The task the work belongs to, such as WG-12. Its wait and hold times are recorded on the task as the metrics slot_wait_secs and slot_hold_secs.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--task"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Text shown beside the lease in `slot status`, for example what is being built.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--label"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Give up and cancel the ticket after this many seconds of waiting. Without it the caller waits for as long as it lives.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--timeout"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Longest time in seconds the background holder keeps the lease. Defaults to 3600.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--ttl"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Release the lease when this process ends. Defaults to no owner: the holder lives until `slot release` or --ttl.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--owner-pid"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "command": "workgraph slot capacity",
+      "params": [
+        {
+          "default": null,
+          "help": "How many callers of the kind may hold the slot at once. Omit to print the current capacity.",
+          "kind": "argument",
+          "name": "capacity",
+          "nargs": 1,
+          "required": false,
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": "heavy",
+          "envvar": null,
+          "help": "The kind of slot to queue for. Defaults to heavy.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--kind"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Seconds a holder may hold before `slot status` marks it overdue; 0 turns the mark off. Defaults to 1800.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--hold-limit"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "command": "workgraph slot heartbeat",
+      "params": [
+        {
+          "default": null,
+          "help": "The lease id that `slot acquire` printed, such as heavy-12.",
+          "kind": "argument",
+          "name": "lease",
+          "nargs": 1,
+          "required": true,
+          "type": "str"
+        }
+      ]
+    },
+    {
+      "command": "workgraph slot hold",
+      "params": [
+        {
+          "default": null,
+          "help": "The lease to keep alive, such as heavy-12. `slot acquire` starts this itself.",
+          "kind": "argument",
+          "name": "lease",
+          "nargs": 1,
+          "required": true,
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Seconds the lease survives without a heartbeat. Defaults to 60.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--ttl"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Seconds the holder lives at most. Defaults to 3600.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--lifetime"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Release the lease when this process ends.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--owner-pid"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "command": "workgraph slot release",
+      "params": [
+        {
+          "default": null,
+          "help": "The lease id that `slot acquire` printed, such as heavy-12.",
+          "kind": "argument",
+          "name": "lease",
+          "nargs": 1,
+          "required": true,
+          "type": "str"
+        }
+      ]
+    },
+    {
+      "command": "workgraph slot run",
+      "params": [
+        {
+          "default": null,
+          "help": "The command and its arguments, after --.",
+          "kind": "argument",
+          "name": "command",
+          "nargs": -1,
+          "required": true,
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": "heavy",
+          "envvar": null,
+          "help": "The kind of slot to queue for. Defaults to heavy.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--kind"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "The task the work belongs to, such as WG-12. Its wait and hold times are recorded on the task as the metrics slot_wait_secs and slot_hold_secs.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--task"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Text shown beside the lease in `slot status`, for example what is being built.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--label"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Give up and cancel the ticket after this many seconds of waiting. Without it the caller waits for as long as it lives.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--timeout"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Seconds the lease lasts without a heartbeat (the command is heartbeated while it runs). Defaults to 60.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--ttl"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "command": "workgraph slot status",
+      "params": [
+        {
+          "choices": null,
+          "default": "heavy",
+          "envvar": null,
+          "help": "The kind of slot to queue for. Defaults to heavy.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--kind"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        }
+      ]
+    },
+    {
       "command": "workgraph stack add",
       "params": [
         {
@@ -10680,7 +11015,7 @@
       ]
     }
   ],
-  "leaf_count": 202,
+  "leaf_count": 209,
   "root_options": [
     {
       "choices": null,
@@ -10739,6 +11074,7 @@
     "run",
     "search",
     "serve",
+    "slot",
     "stack",
     "task",
     "tracker",

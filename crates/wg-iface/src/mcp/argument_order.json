@@ -446,6 +446,22 @@
    "min_free_gb",
    "roots",
    "gpu_queue"
+  ],
+  "slot_status": [
+   "kind"
+  ],
+  "slot_acquire": [
+   "kind",
+   "task",
+   "label",
+   "lease",
+   "wait_ttl",
+   "hold_ttl",
+   "workspace"
+  ],
+  "slot_release": [
+   "lease",
+   "workspace"
   ]
  },
  "defs": {

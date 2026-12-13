@@ -111,6 +111,12 @@ Run the repository's gate on the finished change, from the worktree:
 python $W/tools/check.py --tests
 ```
 
+The gate takes the machine's heavy slot first (it re-runs itself under `workgraph slot run`, pass
+`--task WG-<n>` to record the wait on the task), so it queues behind other heavy work instead of
+overlapping it, and its budgets count only the time it is granted. Run it as a background job and
+watch its output: a tool call is killed after about ten minutes, and the queue can be longer. If a
+call is killed, start the same command again; the ticket keeps its place.
+
 It runs, in order:
 - fmt, clippy and purity;
 - the frontend checks;

@@ -106,12 +106,15 @@ pub fn status_text(document: &Value) -> String {
             slot["holders"].as_array().map_or(0, Vec::len),
             slot["capacity"]
         ));
+        if let Some(idle) = slot["idle_window_secs"].as_f64() {
+            out.push_str(&format!("  idle window {idle}s\n"));
+        }
         if let Some(limit) = slot["hold_limit_secs"].as_f64() {
             out.push_str(&format!("  hold limit {limit}s\n"));
         }
         for row in slot["holders"].as_array().into_iter().flatten() {
             out.push_str(&format!(
-                "  holds   {}  {}  held {}s{}, lease expires in {}s{}\n",
+                "  holds   {}  {}  held {}s{}{}, lease expires in {}s{}\n",
                 row["lease"].as_str().unwrap_or("?"),
                 who(row),
                 row["hold_secs"],
@@ -119,6 +122,11 @@ pub fn status_text(document: &Value) -> String {
                     " (OVERDUE)"
                 } else {
                     ""
+                },
+                if row["stale"] == true {
+                    format!(" (STALE, idle {}s)", row["idle_secs"])
+                } else {
+                    String::new()
                 },
                 row["expires_in_secs"],
                 activity_text(row)

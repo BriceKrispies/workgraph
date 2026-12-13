@@ -54,7 +54,7 @@ process holds the write lock. The same 5-second bound applies to the endpoint pr
 | `claude` | `install [--mcp]`, `uninstall`, `status`, `replay`, `bind`, `unbind`, `sessions`, `mcp-config`, `hook` |
 | `config` | `show`, `path`, `validate`, `migrate`, `set` |
 | `ps` | `[--watch] [--interval SECS] [--root DIR]... [--gpu-queue DIR] [--idle-min N] [--queue-min N] [--log-idle-min N] [--tree-idle-min N] [--min-free-gb G] [--sat-pct P] [--sat-min N] [--hog-min N] [--all]` (see [Oversight](#oversight-ps)) |
-| `slot` | `acquire [--kind K] [--task KEY] [--label TEXT] [--timeout SECS] [--ttl SECS] [--owner-pid PID]`, `run [--kind K] [--task KEY] [--label TEXT] [--timeout SECS] [--ttl SECS] -- CMD ARGS...`, `release LEASE`, `heartbeat LEASE`, `status [--kind K]`, `capacity [--kind K] [N] [--hold-limit SECS]`, `hold LEASE` (started by `acquire`) (see [Heavy-slot queue](#heavy-slot-queue-slot)) |
+| `slot` | `acquire [--kind K] [--task KEY] [--label TEXT] [--timeout SECS] [--ttl SECS] [--owner-pid PID]`, `run [--kind K] [--task KEY] [--label TEXT] [--timeout SECS] [--ttl SECS] -- CMD ARGS...`, `release LEASE`, `heartbeat LEASE`, `status [--kind K]`, `capacity [--kind K] [N] [--hold-limit SECS] [--idle-window SECS]`, `hold LEASE` (started by `acquire`) (see [Heavy-slot queue](#heavy-slot-queue-slot)) |
 | `ui` | `open [PAGE]`: open a page of the web UI in the default browser, starting `workgraph serve` if nothing answers (see [below](#ui-open)); `screenshot [PAGE]`: capture a page of the running web UI to a PNG (see [below](#ui-screenshots)) |
 | `backup`, `restore` | consistent online backup zip; verified restore with safety copy and forward migration |
 | `export`, `import` | `export workspace FILE.jsonl`, `export analytics`; `import FILE.jsonl` |
@@ -402,15 +402,20 @@ refused with exit 4. Inside a held slot, `acquire` prints `<lease>:nested`, whic
 - `slot heartbeat LEASE` keeps a lease alive and reports `held`, `waiting at position N` or `gone`.
 - `slot status [--kind K]` shows, per kind, the capacity and hold limit, the holders and the
   waiting queue, each with its task key, label, wait and hold time and the time left before its
-  lease expires. A holder past the hold limit is marked `OVERDUE`. A holder started by `slot run`
+  lease expires. A holder past the hold limit is marked `OVERDUE`. A held lease that has gone at
+  least half its hold ttl without a heartbeat or poll is marked `STALE` with its idle time; it expires
+  when that ttl runs out unless something renews it. A holder started by `slot run`
   also shows the resolved path of its program (`runs <path>`) and its command tree's CPU time and
   output (`cpu 412.5s (still 3.0s), output 18200 bytes (still 40.0s)`), with how long each has stood still, so a waiter can tell a slow build from a
   hung one. A ticket nobody polls any more shows as `dormant` until it is taken back or its grace
   ends. A per-task summary of finished leases follows (count, total and longest wait, total and
   longest hold, longest hold first). `--json` returns the same document.
-- `slot capacity [--kind K] [N] [--hold-limit SECS]` prints or sets the capacity and the hold limit
-  of a kind (default 1800 s; 0 turns the overdue mark off). The limit only marks: nothing is
-  killed. Lowering the capacity never evicts a holder.
+- `slot capacity [--kind K] [N] [--hold-limit SECS] [--idle-window SECS]` prints or sets the capacity,
+  the hold limit of a kind (default 1800 s; 0 turns the overdue mark off) and the idle window (default
+  120 s). The hold limit only marks: nothing is killed. Lowering the capacity never evicts a holder.
+  The idle window is the hold ttl of a lease taken through the `slot_acquire` tool, which has no
+  background holder: such a lease expires once it goes that long without a poll, and the next waiter
+  starts. A lease from `slot acquire` or `slot run` is renewed by its holder process, not by this.
 
 A waiting caller touches its ticket every second; a waiting ticket not touched for 30 seconds is
 dormant: it keeps its place for 15 minutes but is never granted the slot, so a waiter that died does

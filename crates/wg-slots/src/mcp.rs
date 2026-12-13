@@ -12,7 +12,7 @@ use wg_types::WgError;
 use crate::service::record::record_finished;
 use crate::service::{self, Store};
 use crate::spec;
-use crate::spec::queue::{check_kind, kind_of_lease};
+use crate::spec::queue::{self, check_kind, kind_of_lease};
 use crate::spec::view;
 
 /// The tools of the feature.
@@ -111,10 +111,15 @@ fn acquire(app: &mut App, agent: &Agent, arguments: &Map<String, Value>) -> Resu
                 text(arguments, "task"),
                 text(arguments, "label"),
             )?;
+            // A tool lease has no holder process, so its hold ttl is the kind's idle window: it
+            // expires that long after the last poll unless the caller polls it again.
+            let idle = service::queues(&store, Some(&who.kind), now)?
+                .first()
+                .map_or(queue::DEFAULT_IDLE_MS, |queue| queue.idle_window);
             let request = spec::join_request(
                 &who,
                 seconds(arguments, "wait_ttl", spec::TOOL_WAIT_TTL_SECS)?,
-                seconds(arguments, "hold_ttl", spec::ACQUIRE_TTL_SECS)?,
+                seconds(arguments, "hold_ttl", idle / 1000)?,
             );
             let entered = service::enter(&store, &who.kind, &request, now)?;
             let (lease, standing) = entered.value;

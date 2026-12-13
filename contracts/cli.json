@@ -6696,6 +6696,21 @@
           "required": false,
           "secondary_opts": [],
           "type": "int"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "envvar": null,
+          "help": "Seconds a lease may go without a heartbeat or poll before it expires; the default hold ttl of slot_acquire. Defaults to 120.",
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--idle-window"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "int"
         }
       ]
     },

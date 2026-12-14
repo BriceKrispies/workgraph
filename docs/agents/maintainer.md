@@ -113,9 +113,24 @@ python $W/tools/check.py --tests
 
 The gate takes the machine's heavy slot first (it re-runs itself under `workgraph slot run`, pass
 `--task WG-<n>` to record the wait on the task), so it queues behind other heavy work instead of
-overlapping it, and its budgets count only the time it is granted. Run it as a background job and
-watch its output: a tool call is killed after about ten minutes, and the queue can be longer. If a
-call is killed, start the same command again; the ticket keeps its place.
+overlapping it, and its budgets count only the time it is granted.
+
+**Run the gate once, as one background job, and wait for it. Do not poll.**
+- Start it with `run_in_background` (the Bash tool's background option), as the only gate command:
+  `python $W/tools/check.py --tests --task WG-<n>`. It runs to completion detached from the tool
+  call, so the ten-minute tool limit does not stop it. Its completion notification delivers the exit
+  code and the output.
+- While it runs, do nothing that waits on it. Do not start `until grep ... ; do sleep N; done`
+  loops, `sleep` chains, or a second wait. A wait is the notification, not a loop.
+- **At most one watcher at any time.** If you do need to look at the output in the meantime, read
+  the job's output file once, with a single read; do not start a second background process to watch it.
+- If the tool call that started the gate is killed, that does not end the job. Check the job first
+  (`workgraph slot status --kind heavy` shows the ticket and its place). Start the gate again only if
+  the ticket is gone, and never while it is still queued or running: a second `check.py` takes a
+  second ticket and a second watcher.
+- Before starting any new wait, list this session's background processes (`Get-CimInstance
+  Win32_Process -Filter "Name='bash.exe'"`, plus the `check.py` and `slot run` processes) and stop any
+  wait or watcher you started earlier by its own PID. Stop only processes you started.
 
 It runs, in order:
 - fmt, clippy and purity;

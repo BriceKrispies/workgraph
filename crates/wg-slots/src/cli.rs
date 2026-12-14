@@ -81,6 +81,7 @@ fn who(m: &ArgMatches) -> Result<spec::Who, CliFailure> {
         option_text(m, "--kind"),
         option_text(m, "--task"),
         option_text(m, "--label"),
+        option_text(m, "--priority"),
     )?)
 }
 

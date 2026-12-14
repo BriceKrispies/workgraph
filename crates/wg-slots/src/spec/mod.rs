@@ -10,7 +10,7 @@ use wg_iface::cli::args::{many, option_text};
 use wg_iface::cli::tree::snapshot_command;
 use wg_types::WgError;
 
-use queue::{DEFAULT_GRACE_MS, DEFAULT_KIND, Join, check_kind};
+use queue::{DEFAULT_GRACE_MS, DEFAULT_KIND, Join, Priority, check_kind};
 
 /// The `slot` group, from the snapshot so help and parameters match `contracts/cli.json`.
 #[must_use]
@@ -39,14 +39,20 @@ pub struct Who {
     pub kind: String,
     pub task: Option<String>,
     pub label: String,
+    pub priority: Priority,
 }
 
-/// The kind, task and label a command was given, checked.
+/// The kind, task, label and priority a command was given, checked. A priority that is not given
+/// is `normal`.
 pub fn who(
     kind: Option<String>,
     task: Option<String>,
     label: Option<String>,
+    priority: Option<String>,
 ) -> Result<Who, WgError> {
+    let priority = priority
+        .as_deref()
+        .map_or(Ok(Priority::Normal), |text| Priority::parse(text.trim()))?;
     let kind = check_kind(kind.as_deref().unwrap_or(DEFAULT_KIND))?;
     let label: String = label
         .unwrap_or_default()
@@ -60,6 +66,7 @@ pub fn who(
             .map(|text| text.trim().to_owned())
             .filter(|text| !text.is_empty()),
         label,
+        priority,
     })
 }
 
@@ -69,6 +76,7 @@ pub fn join_request(who: &Who, wait_ttl_secs: i64, hold_ttl_secs: i64) -> Join {
     Join {
         task: who.task.clone(),
         label: who.label.clone(),
+        priority: who.priority,
         wait_ttl_ms: wait_ttl_secs.max(1) * 1000,
         hold_ttl_ms: hold_ttl_secs.max(1) * 1000,
         grace_ms: DEFAULT_GRACE_MS,
@@ -130,6 +138,8 @@ mod tests {
             .is_ok()
         );
         assert!(parse(&["release", "heavy-1"]).is_ok());
+        assert!(parse(&["acquire", "--priority", "owner"]).is_ok());
+        assert!(parse(&["run", "--priority", "background", "--", "x"]).is_ok());
         assert!(parse(&["acquire", "--owner-pid", "42"]).is_ok());
         assert!(
             parse(&[
@@ -157,10 +167,20 @@ mod tests {
 
     #[test]
     fn the_label_is_cut_and_the_kind_defaults() {
-        let who = who(None, Some(String::from(" WG-4 ")), Some("y".repeat(500))).expect("who");
+        let who = who(
+            None,
+            Some(String::from(" WG-4 ")),
+            Some("y".repeat(500)),
+            None,
+        )
+        .expect("who");
         assert_eq!(who.kind, "heavy");
         assert_eq!(who.task.as_deref(), Some("WG-4"));
         assert_eq!(who.label.chars().count(), LABEL_MAX_CHARS);
-        assert!(super::who(Some(String::from("A/b")), None, None).is_err());
+        assert!(super::who(Some(String::from("A/b")), None, None, None).is_err());
+        assert_eq!(who.priority, Priority::Normal);
+        let owner = super::who(None, None, None, Some(String::from("owner"))).expect("who");
+        assert_eq!(owner.priority, Priority::Owner);
+        assert!(super::who(None, None, None, Some(String::from("urgent"))).is_err());
     }
 }

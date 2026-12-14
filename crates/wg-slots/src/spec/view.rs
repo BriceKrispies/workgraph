@@ -137,10 +137,11 @@ pub fn status_text(document: &Value) -> String {
         }
         for row in slot["queue"].as_array().into_iter().flatten() {
             out.push_str(&format!(
-                "  waits {} {}  {}  waited {}s\n",
+                "  waits {} {}  {}  priority {}  waited {}s\n",
                 row["position"],
                 row["lease"].as_str().unwrap_or("?"),
                 who(row),
+                row["priority"].as_str().unwrap_or("normal"),
                 row["wait_secs"]
             ));
         }
@@ -204,6 +205,7 @@ pub fn released_document(done: &Finished) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spec::queue::Priority;
 
     fn done(task: Option<&str>, wait: i64, hold: i64, outcome: Outcome) -> Finished {
         Finished {
@@ -212,6 +214,7 @@ mod tests {
             seq: 1,
             task: task.map(str::to_owned),
             label: String::new(),
+            priority: Priority::Normal,
             outcome,
             enqueued_at: 0,
             left_at: wait + hold,

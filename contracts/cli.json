@@ -6609,6 +6609,24 @@
           "type": "str"
         },
         {
+          "choices": [
+            "owner",
+            "normal",
+            "background"
+          ],
+          "default": "normal",
+          "envvar": null,
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--priority"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
           "choices": null,
           "default": null,
           "envvar": null,
@@ -6853,6 +6871,24 @@
           "multiple": false,
           "opts": [
             "--label"
+          ],
+          "required": false,
+          "secondary_opts": [],
+          "type": "str"
+        },
+        {
+          "choices": [
+            "owner",
+            "normal",
+            "background"
+          ],
+          "default": "normal",
+          "envvar": null,
+          "is_flag": false,
+          "kind": "option",
+          "multiple": false,
+          "opts": [
+            "--priority"
           ],
           "required": false,
           "secondary_opts": [],

@@ -1806,6 +1806,17 @@
             "title": "Label",
             "type": "string"
           },
+          "priority": {
+            "default": "normal",
+            "description": "How urgently the work needs the slot: owner goes ahead of every waiting normal request, background goes behind them. Priority never takes the slot from a holder.",
+            "enum": [
+              "owner",
+              "normal",
+              "background"
+            ],
+            "title": "Priority",
+            "type": "string"
+          },
           "lease": {
             "anyOf": [
               {

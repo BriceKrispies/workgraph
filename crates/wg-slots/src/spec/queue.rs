@@ -40,6 +40,56 @@ pub struct Activity {
     pub out_bytes: u64,
 }
 
+/// How urgently a caller wants the slot. A waiting ticket is granted in priority order, then in
+/// arrival order: an `owner` request goes ahead of every `normal` one already waiting, and a
+/// `background` request goes behind them. Priority never takes a slot from a holder.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Priority {
+    /// The owner asked for this job now.
+    Owner,
+    /// The default.
+    #[default]
+    Normal,
+    /// Work that may wait behind everything else.
+    Background,
+}
+
+impl Priority {
+    /// The words a caller may name, in order from most to least urgent.
+    pub const NAMES: [&'static str; 3] = ["owner", "normal", "background"];
+
+    /// The priority named by `text`; anything else is refused.
+    pub fn parse(text: &str) -> Result<Self, WgError> {
+        match text {
+            "owner" => Ok(Self::Owner),
+            "normal" => Ok(Self::Normal),
+            "background" => Ok(Self::Background),
+            other => Err(WgError::validation(format!(
+                "priority must be one of owner, normal, background, not '{other}'"
+            ))),
+        }
+    }
+
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Owner => "owner",
+            Self::Normal => "normal",
+            Self::Background => "background",
+        }
+    }
+
+    /// The grant rank: a lower rank is granted first.
+    #[must_use]
+    pub fn rank(self) -> u8 {
+        match self {
+            Self::Owner => 0,
+            Self::Normal => 1,
+            Self::Background => 2,
+        }
+    }
+}
+
 /// One caller's place in the queue.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ticket {
@@ -48,6 +98,7 @@ pub struct Ticket {
     pub seq: u64,
     pub task: Option<String>,
     pub label: String,
+    pub priority: Priority,
     pub enqueued_at: i64,
     /// When the ticket was granted the slot; `None` while it waits.
     pub granted_at: Option<i64>,
@@ -113,6 +164,7 @@ pub struct Finished {
     pub seq: u64,
     pub task: Option<String>,
     pub label: String,
+    pub priority: Priority,
     pub outcome: Outcome,
     pub enqueued_at: i64,
     pub left_at: i64,
@@ -188,6 +240,7 @@ impl Queue {
 pub struct Join {
     pub task: Option<String>,
     pub label: String,
+    pub priority: Priority,
     pub wait_ttl_ms: i64,
     pub hold_ttl_ms: i64,
     pub grace_ms: i64,
@@ -213,6 +266,7 @@ pub fn join(queue: &Queue, request: &Join, now: i64) -> (Queue, String) {
         if let Some(ticket) = next.tickets.iter_mut().find(|ticket| ticket.lease == lease) {
             ticket.heartbeat_at = now;
             ticket.label.clone_from(&request.label);
+            ticket.priority = request.priority;
             ticket.wait_ttl = request.wait_ttl_ms.max(1);
             ticket.hold_ttl = request.hold_ttl_ms.max(1);
             ticket.grace = request.grace_ms.max(0);
@@ -228,6 +282,7 @@ pub fn join(queue: &Queue, request: &Join, now: i64) -> (Queue, String) {
         seq,
         task: request.task.clone(),
         label: request.label.clone(),
+        priority: request.priority,
         enqueued_at: now,
         granted_at: None,
         heartbeat_at: now,
@@ -262,6 +317,7 @@ fn finished(queue: &Queue, ticket: &Ticket, outcome: Outcome, left_at: i64) -> F
         seq: ticket.seq,
         task: ticket.task.clone(),
         label: ticket.label.clone(),
+        priority: ticket.priority,
         outcome,
         enqueued_at: ticket.enqueued_at,
         left_at,
@@ -279,6 +335,15 @@ fn expires_at(ticket: &Ticket) -> i64 {
         } else {
             ticket.wait_ttl + ticket.grace
         }
+}
+
+/// The indices of the waiting tickets in the order they are granted: by priority, then by arrival.
+fn grant_order(tickets: &[Ticket]) -> Vec<usize> {
+    let mut waiting: Vec<usize> = (0..tickets.len())
+        .filter(|&index| tickets[index].granted_at.is_none())
+        .collect();
+    waiting.sort_by_key(|&index| (tickets[index].priority.rank(), tickets[index].seq));
+    waiting
 }
 
 /// Drops the tickets that were not touched in time, then grants the slot to the first waiters in
@@ -302,11 +367,12 @@ pub fn settle(queue: &Queue, now: i64) -> (Queue, Vec<Finished>) {
     let mut next = queue.clone();
     next.tickets = kept;
     let mut free = (next.capacity as usize).saturating_sub(next.held_count());
-    for ticket in &mut next.tickets {
+    for index in grant_order(&next.tickets) {
         if free == 0 {
             break;
         }
-        if ticket.granted_at.is_none() && alive(ticket, now) {
+        let ticket = &mut next.tickets[index];
+        if alive(ticket, now) {
             ticket.granted_at = Some(now);
             ticket.heartbeat_at = now;
             free -= 1;
@@ -415,17 +481,20 @@ fn is_stale(ticket: &Ticket, now: i64) -> bool {
 /// are still polling, so dormant tickets do not hold anyone back.
 #[must_use]
 pub fn standing(queue: &Queue, lease: &str, now: i64) -> Standing {
+    let Some(mine) = queue.tickets.iter().find(|ticket| ticket.lease == lease) else {
+        return Standing::Gone;
+    };
+    if mine.granted_at.is_some() {
+        return Standing::Held;
+    }
     let mut position = 0;
-    for ticket in &queue.tickets {
-        if ticket.granted_at.is_none() && (alive(ticket, now) || ticket.lease == lease) {
+    for index in grant_order(&queue.tickets) {
+        let ticket = &queue.tickets[index];
+        if alive(ticket, now) || ticket.lease == lease {
             position += 1;
         }
         if ticket.lease == lease {
-            return if ticket.granted_at.is_some() {
-                Standing::Held
-            } else {
-                Standing::Waiting { position }
-            };
+            return Standing::Waiting { position };
         }
     }
     Standing::Gone
@@ -451,6 +520,7 @@ pub fn status_json(queue: &Queue, now: i64) -> Value {
             "lease": ticket.lease,
             "task": ticket.task,
             "label": ticket.label,
+            "priority": ticket.priority.as_str(),
             "state": if held { "held" } else if alive(ticket, now) { "waiting" } else { "dormant" },
             "position": position,
             "wait_secs": secs(ticket.granted_at.unwrap_or(now) - ticket.enqueued_at),
@@ -475,10 +545,10 @@ pub fn status_json(queue: &Queue, now: i64) -> Value {
     // A waiter that stopped polling is not listed: it is no longer in line, and its ticket is kept
     // only so a rejoin by task key within its grace takes the place back. It is never granted.
     let mut position = 0;
-    let waiting: Vec<Value> = queue
-        .tickets
-        .iter()
-        .filter(|ticket| ticket.granted_at.is_none() && alive(ticket, now))
+    let waiting: Vec<Value> = grant_order(&queue.tickets)
+        .into_iter()
+        .map(|index| &queue.tickets[index])
+        .filter(|ticket| alive(ticket, now))
         .map(|ticket| {
             position += 1;
             row(ticket, Some(position))
@@ -504,6 +574,7 @@ pub fn finished_json(done: &Finished) -> Value {
         "seq": done.seq,
         "task": done.task,
         "label": done.label,
+        "priority": done.priority.as_str(),
         "outcome": done.outcome.as_str(),
         "enqueued_at": done.enqueued_at,
         "left_at": done.left_at,
@@ -523,6 +594,9 @@ pub fn finished_from_json(value: &Value) -> Option<Finished> {
         seq: value.get("seq").and_then(Value::as_u64)?,
         task: text("task"),
         label: text("label").unwrap_or_default(),
+        priority: text("priority")
+            .and_then(|name| Priority::parse(&name).ok())
+            .unwrap_or_default(),
         outcome: match text("outcome")?.as_str() {
             "released" => Outcome::Released,
             "expired" => Outcome::Expired,
@@ -548,6 +622,7 @@ pub fn queue_json(queue: &Queue) -> Value {
                 "seq": ticket.seq,
                 "task": ticket.task,
                 "label": ticket.label,
+                "priority": ticket.priority.as_str(),
                 "enqueued_at": ticket.enqueued_at,
                 "granted_at": ticket.granted_at,
                 "heartbeat_at": ticket.heartbeat_at,
@@ -616,6 +691,11 @@ pub fn queue_from_json(kind: &str, value: &Value) -> Result<Queue, WgError> {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned(),
+            priority: item
+                .get("priority")
+                .and_then(Value::as_str)
+                .and_then(|name| Priority::parse(name).ok())
+                .unwrap_or_default(),
             enqueued_at: number("enqueued_at")?,
             granted_at: item.get("granted_at").and_then(Value::as_i64),
             heartbeat_at: number("heartbeat_at")?,
@@ -649,6 +729,7 @@ mod tests {
         Join {
             task: Some(task.to_owned()),
             label: String::new(),
+            priority: Priority::Normal,
             wait_ttl_ms: 30_000,
             hold_ttl_ms: 60_000,
             grace_ms: 0,
@@ -909,6 +990,7 @@ mod tests {
         let request = Join {
             task: Some(String::from("WG-1")),
             label: String::new(),
+            priority: Priority::Normal,
             wait_ttl_ms: 300_000,
             hold_ttl_ms: idle,
             grace_ms: 0,
@@ -932,6 +1014,7 @@ mod tests {
         let request = Join {
             task: None,
             label: String::new(),
+            priority: Priority::Normal,
             wait_ttl_ms: 300_000,
             hold_ttl_ms: idle,
             grace_ms: 0,
@@ -953,10 +1036,61 @@ mod tests {
         assert!(done.is_empty());
     }
 
+    fn with_priority(task: &str, priority: Priority) -> Join {
+        Join {
+            priority,
+            ..request(task)
+        }
+    }
+
+    #[test]
+    fn an_owner_waiter_goes_ahead_of_earlier_normal_and_background_waiters_and_never_takes_a_holder_slot()
+     {
+        let queue = Queue::empty("heavy", 1);
+        let (queue, holder) = leased(&queue, "WG-1", 0);
+        let (queue, normal) = leased(&queue, "WG-2", 10);
+        let (queue, background) = join(&queue, &with_priority("WG-3", Priority::Background), 20);
+        let (queue, _) = settle(&queue, 20);
+        let (queue, owner) = join(&queue, &with_priority("WG-4", Priority::Owner), 30);
+        let (queue, _) = settle(&queue, 30);
+        assert_eq!(standing(&queue, &holder), Standing::Held);
+        assert_eq!(standing(&queue, &owner), Standing::Waiting { position: 1 });
+        assert_eq!(standing(&queue, &normal), Standing::Waiting { position: 2 });
+        assert_eq!(
+            standing(&queue, &background),
+            Standing::Waiting { position: 3 }
+        );
+        let listed = status_json(&queue, 40);
+        assert_eq!(listed["queue"][0]["priority"], "owner");
+        assert_eq!(listed["queue"][1]["priority"], "normal");
+        assert_eq!(listed["queue"][2]["priority"], "background");
+        let (queue, _) = release(&queue, &holder, 100).expect("release");
+        assert_eq!(standing(&queue, &owner), Standing::Held);
+        assert_eq!(standing(&queue, &normal), Standing::Waiting { position: 1 });
+        assert_eq!(
+            standing(&queue, &background),
+            Standing::Waiting { position: 2 }
+        );
+        let (queue, done) = release(&queue, &owner, 200).expect("release");
+        assert_eq!(done[0].priority, Priority::Owner);
+        assert_eq!(standing(&queue, &normal), Standing::Held);
+    }
+
+    #[test]
+    fn the_priority_is_one_of_three_names_and_survives_the_stored_form() {
+        assert_eq!(Priority::parse("owner"), Ok(Priority::Owner));
+        assert!(Priority::parse("urgent").is_err());
+        let queue = Queue::empty("heavy", 1);
+        let (queue, _) = join(&queue, &with_priority("WG-9", Priority::Background), 0);
+        let back = queue_from_json("heavy", &queue_json(&queue)).expect("read back");
+        assert_eq!(back.tickets[0].priority, Priority::Background);
+    }
+
     fn request_for(task: &str, hold_ttl_ms: i64) -> Join {
         Join {
             task: Some(task.to_owned()),
             label: String::new(),
+            priority: Priority::Normal,
             wait_ttl_ms: 300_000,
             hold_ttl_ms,
             grace_ms: 0,

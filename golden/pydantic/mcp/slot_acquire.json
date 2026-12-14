@@ -10,6 +10,7 @@
           "kind": "heavy",
           "label": "",
           "lease": null,
+          "priority": "normal",
           "task": null,
           "wait_ttl": 300,
           "workspace": null
@@ -28,6 +29,26 @@
           "kind": "heavy",
           "label": "cargo test",
           "lease": null,
+          "priority": "normal",
+          "task": "WG-5",
+          "wait_ttl": 300,
+          "workspace": null
+        }
+      }
+    },
+    {
+      "id": "priority:owner",
+      "input": {
+        "priority": "owner",
+        "task": "WG-5"
+      },
+      "output": {
+        "ok": {
+          "hold_ttl": 120,
+          "kind": "heavy",
+          "label": "",
+          "lease": null,
+          "priority": "owner",
           "task": "WG-5",
           "wait_ttl": 300,
           "workspace": null
@@ -45,6 +66,7 @@
           "kind": "heavy",
           "label": "",
           "lease": "heavy-3",
+          "priority": "normal",
           "task": null,
           "wait_ttl": 300,
           "workspace": null

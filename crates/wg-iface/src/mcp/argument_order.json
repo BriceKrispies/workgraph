@@ -454,6 +454,7 @@
    "kind",
    "task",
    "label",
+   "priority",
    "lease",
    "wait_ttl",
    "hold_ttl",

@@ -15,7 +15,7 @@ use wg_types::WgError;
 
 use super::record::record_finished;
 use super::{Store, acquire, beat_every, leave, now_ms, poll};
-use crate::spec::queue::{DEFAULT_KIND, Finished, Join};
+use crate::spec::queue::{DEFAULT_KIND, Finished, Join, Priority};
 
 /// How long a job's lease survives without a heartbeat; the heartbeat thread beats several times
 /// within it.
@@ -58,6 +58,7 @@ impl JobSlot {
         let request = Join {
             task: task.map(str::to_owned),
             label: label.to_owned(),
+            priority: Priority::Normal,
             wait_ttl_ms: 30_000,
             hold_ttl_ms: JOB_TTL_MS,
             grace_ms: 0,

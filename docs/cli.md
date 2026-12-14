@@ -54,7 +54,7 @@ process holds the write lock. The same 5-second bound applies to the endpoint pr
 | `claude` | `install [--mcp]`, `uninstall`, `status`, `replay`, `bind`, `unbind`, `sessions`, `mcp-config`, `hook` |
 | `config` | `show`, `path`, `validate`, `migrate`, `set` |
 | `ps` | `[--watch] [--interval SECS] [--root DIR]... [--gpu-queue DIR] [--idle-min N] [--queue-min N] [--log-idle-min N] [--tree-idle-min N] [--min-free-gb G] [--sat-pct P] [--sat-min N] [--hog-min N] [--all]` (see [Oversight](#oversight-ps)) |
-| `slot` | `acquire [--kind K] [--task KEY] [--label TEXT] [--timeout SECS] [--ttl SECS] [--owner-pid PID]`, `run [--kind K] [--task KEY] [--label TEXT] [--timeout SECS] [--ttl SECS] -- CMD ARGS...`, `release LEASE`, `heartbeat LEASE`, `status [--kind K]`, `capacity [--kind K] [N] [--hold-limit SECS] [--idle-window SECS]`, `hold LEASE` (started by `acquire`) (see [Heavy-slot queue](#heavy-slot-queue-slot)) |
+| `slot` | `acquire [--kind K] [--task KEY] [--label TEXT] [--priority P] [--timeout SECS] [--ttl SECS] [--owner-pid PID]`, `run [--kind K] [--task KEY] [--label TEXT] [--priority P] [--timeout SECS] [--ttl SECS] -- CMD ARGS...`, `release LEASE`, `heartbeat LEASE`, `status [--kind K]`, `capacity [--kind K] [N] [--hold-limit SECS] [--idle-window SECS]`, `hold LEASE` (started by `acquire`) (see [Heavy-slot queue](#heavy-slot-queue-slot)) |
 | `ui` | `open [PAGE]`: open a page of the web UI in the default browser, starting `workgraph serve` if nothing answers (see [below](#ui-open)); `screenshot [PAGE]`: capture a page of the running web UI to a PNG (see [below](#ui-screenshots)) |
 | `backup`, `restore` | consistent online backup zip; verified restore with safety copy and forward migration |
 | `export`, `import` | `export workspace FILE.jsonl`, `export analytics`; `import FILE.jsonl` |
@@ -347,7 +347,7 @@ files under `slots/` in the data directory, changed under a lock, so it works ac
 
 ### Running work: `slot run`
 
-`slot run [--kind K] [--task KEY] [--label TEXT] [--timeout SECS] [--ttl SECS] -- CMD ARGS...` is the
+`slot run [--kind K] [--task KEY] [--label TEXT] [--priority P] [--timeout SECS] [--ttl SECS] -- CMD ARGS...` is the
 normal way. It waits for its turn, runs the command, forwards its output, and gives the slot back
 when the command exits, however it exits. The command and everything it starts run in a Job Object
 (a process group elsewhere), so when `slot run` itself dies the whole tree dies and the lease frees;
@@ -382,10 +382,21 @@ kind, is ignored. Do not wait for a Workgraph job (`workgraph stack verify`, ver
 from inside a `slot run`: those jobs run in the daemon, which takes the same slot, and would queue
 behind the very command waiting for them.
 
+### Priority: an owner job goes ahead of the queue
+
+`--priority owner|normal|background` (default `normal`) sets where a waiting caller stands. The queue is granted
+in priority order, then in arrival order: when the slot frees, the first waiter of the highest priority
+that is waiting is granted it. An `owner` request therefore goes ahead of every waiting `normal` or
+`background` request, and `background` waits behind them. Priority never takes the slot from a holder: a
+running job is not interrupted, and a higher-priority arrival waits only for the current holder. `slot
+status` shows each waiter's priority, and the priority is written to the history of finished leases and
+to the metric source (`workgraph slot (released, normal priority)`) when the lease names a task. Any other
+word is refused.
+
 ### Holding without a command: `slot acquire` and `slot release`
 
 Use these only where `slot run` with a script cannot work (a sequence of separate tool calls that
-must share one hold). `slot acquire [--kind K] [--task KEY] [--label TEXT] [--timeout SECS] [--ttl SECS] [--owner-pid PID]`
+must share one hold). `slot acquire [--kind K] [--task KEY] [--label TEXT] [--priority P] [--timeout SECS] [--ttl SECS] [--owner-pid PID]`
 waits for its turn, starts a small background holder process (`slot hold`) that owns the lease and
 heartbeats it, and prints the lease id (for example `heavy-12`; `--json` prints the lease and the time
 waited). The lease lives exactly as long as that holder process: it does not depend on the agent
@@ -401,7 +412,7 @@ refused with exit 4. Inside a held slot, `acquire` prints `<lease>:nested`, whic
 
 - `slot heartbeat LEASE` keeps a lease alive and reports `held`, `waiting at position N` or `gone`.
 - `slot status [--kind K]` shows, per kind, the capacity and hold limit, the holders and the
-  waiting queue, each with its task key, label, wait and hold time and the time left before its
+  waiting queue, each with its task key, label, priority, wait and hold time and the time left before its
   lease expires. A holder past the hold limit is marked `OVERDUE`. A held lease that has gone at
   least half its hold ttl without a heartbeat or poll is marked `STALE` with its idle time; it expires
   when that ttl runs out unless something renews it. A holder started by `slot run`

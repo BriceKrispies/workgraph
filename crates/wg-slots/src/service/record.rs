@@ -31,7 +31,11 @@ pub fn record_finished(
             WAIT_METRIC: {"value": done.wait_ms as f64 / 1000.0, "unit": "s"},
             HOLD_METRIC: {"value": done.hold_ms as f64 / 1000.0, "unit": "s"},
         });
-        let source = format!("workgraph slot ({})", done.outcome.as_str());
+        let source = format!(
+            "workgraph slot ({}, {} priority)",
+            done.outcome.as_str(),
+            done.priority.as_str()
+        );
         let recording = Recording {
             task,
             round: &done.lease,

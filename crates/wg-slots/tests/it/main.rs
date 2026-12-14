@@ -18,7 +18,7 @@ use wg_iface::cli::args::{get, s};
 use wg_runtime::{App, human_context};
 use wg_slots::service::record::record_finished;
 use wg_slots::service::{self, KeptUntil, Store};
-use wg_slots::spec::queue::{Join, Standing};
+use wg_slots::spec::queue::{Join, Priority, Standing};
 use wg_slots::spec::view::status_document;
 
 fn scratch(name: &str) -> PathBuf {
@@ -40,6 +40,7 @@ fn request(task: &str, hold_ttl_ms: i64) -> Join {
     Join {
         task: Some(task.to_owned()),
         label: format!("work of {task}"),
+        priority: Priority::Normal,
         wait_ttl_ms: 30_000,
         hold_ttl_ms,
         grace_ms: 0,

@@ -110,6 +110,7 @@ fn acquire(app: &mut App, agent: &Agent, arguments: &Map<String, Value>) -> Resu
                 text(arguments, "kind"),
                 text(arguments, "task"),
                 text(arguments, "label"),
+                text(arguments, "priority"),
             )?;
             // A tool lease has no holder process, so its hold ttl is the kind's idle window: it
             // expires that long after the last poll unless the caller polls it again.

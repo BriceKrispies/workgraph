@@ -472,17 +472,16 @@ pub fn status_json(queue: &Queue, now: i64) -> Value {
         .filter(|ticket| ticket.granted_at.is_some())
         .map(|ticket| row(ticket, None))
         .collect();
+    // A waiter that stopped polling is not listed: it is no longer in line, and its ticket is kept
+    // only so a rejoin by task key within its grace takes the place back. It is never granted.
     let mut position = 0;
     let waiting: Vec<Value> = queue
         .tickets
         .iter()
-        .filter(|ticket| ticket.granted_at.is_none())
+        .filter(|ticket| ticket.granted_at.is_none() && alive(ticket, now))
         .map(|ticket| {
-            let live = alive(ticket, now);
-            if live {
-                position += 1;
-            }
-            row(ticket, live.then_some(position))
+            position += 1;
+            row(ticket, Some(position))
         })
         .collect();
     json!({
@@ -791,6 +790,38 @@ mod tests {
         assert_eq!(status["queue"][0]["position"], 1);
         assert_eq!(status["queue"][0]["wait_secs"], 3.0);
         assert_eq!(status["free"], 0);
+    }
+
+    #[test]
+    fn a_waiter_killed_while_queued_leaves_the_status_within_its_ttl_and_is_never_granted() {
+        let queue = Queue::empty("heavy", 1);
+        let (queue, a) = leased(&queue, "WG-1", 0);
+        // WG-2 is killed while queued and never polls again; WG-3 keeps polling behind it.
+        let (queue, dead) = leased(&queue, "WG-2", 1_000);
+        let (queue, live) = leased(&queue, "WG-3", 2_000);
+        let queue = touch(&queue, &live, 25_000).expect("touch live waiter");
+        let queue = touch(&queue, &a, 25_000).expect("touch holder");
+        // Within its wait ttl (30 s) the dead waiter is still listed; after it, it is not.
+        assert_eq!(
+            status_json(&queue, 25_000)["queue"]
+                .as_array()
+                .map(Vec::len),
+            Some(2)
+        );
+        let status = status_json(&queue, 40_000);
+        let listed = status["queue"].as_array().expect("queue");
+        assert_eq!(listed.len(), 1, "only the live waiter is listed");
+        assert_eq!(listed[0]["lease"], live.as_str());
+        assert_eq!(listed[0]["position"], 1);
+        // The holder ends: the dead waiter at the head is skipped and the live one is granted.
+        let (queue, done) = release(&queue, &a, 41_000).expect("release holder");
+        assert_eq!(standing(&queue, &live), Standing::Held);
+        assert!(
+            done.iter()
+                .any(|d| d.lease == dead && d.outcome == Outcome::Abandoned),
+            "the dead waiter left as abandoned"
+        );
+        assert!(done.iter().all(|d| d.lease != live));
     }
 
     #[test]

@@ -136,13 +136,9 @@ pub fn status_text(document: &Value) -> String {
             }
         }
         for row in slot["queue"].as_array().into_iter().flatten() {
-            let place = if row["position"].is_null() {
-                String::from("dormant")
-            } else {
-                format!("waits {}", row["position"])
-            };
             out.push_str(&format!(
-                "  {place} {}  {}  waited {}s\n",
+                "  waits {} {}  {}  waited {}s\n",
+                row["position"],
                 row["lease"].as_str().unwrap_or("?"),
                 who(row),
                 row["wait_secs"]

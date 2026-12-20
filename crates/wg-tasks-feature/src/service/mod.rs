@@ -99,7 +99,17 @@ pub fn task_create_from(
     }
     if from_agent {
         let wanted_ready = read.status == TaskStatus::Ready;
-        if intake_enabled(&app.effective_config(Some(&slug))?) {
+        if read.group {
+            // A group holds no work, so intake does not triage it: it lands in backlog, as the CLI's
+            // `--group` does. `ready` does not apply to a group, so the reply says so.
+            if wanted_ready {
+                warnings.push(
+                    "a group is created in backlog; ready does not apply to a group".to_owned(),
+                );
+                status_warned = true;
+            }
+            read.status = TaskStatus::Backlog;
+        } else if intake_enabled(&app.effective_config(Some(&slug))?) {
             // Intake is the owner's triage of agent creates: every agent create starts proposed,
             // `ready` included, and a human admits it.
             if wanted_ready {

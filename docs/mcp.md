@@ -71,6 +71,7 @@ status. `by` without `count` is refused.
 `task_create` and `task_update` take `group` (a boolean) to make the task a group, which holds no work of its own
 and is accepted when its children close; `task_update` with `group: false` clears the mark. A group cannot be
 claimed, cannot get attempts and cannot move to a work status (see [Groups](task-lifecycle.md#groups)).
+An agent's `task_create` with `group` lands the group in backlog even when `tasks.intake_proposed` is on, since intake triages work and a group holds none; `ready` does not apply to a group, and the reply says so.
 
 `task_update` takes `parent` (a key such as `WG-12` or a UUID) to set or change the task's parent, and
 `clear_parent: true` to remove it; both together are refused. The parent is resolved in the task's own workspace

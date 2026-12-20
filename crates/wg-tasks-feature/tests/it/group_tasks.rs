@@ -236,3 +236,43 @@ fn clearing_the_group_of_an_accepted_group_reopens_it() -> TestResult {
     assert_eq!(status(&mut app, "WG-1")?, "backlog");
     Ok(())
 }
+
+/// An MCP create as an agent, with `tasks.intake_proposed` on (every other agent create is
+/// proposed). A group is not triaged by intake, so `task_create` with `group` lands it in backlog.
+#[test]
+fn an_agent_can_create_a_group_and_give_it_children() -> TestResult {
+    let mut app = app("agent_create")?;
+    let mut config = serde_json::Map::new();
+    config.insert("tasks".to_owned(), json!({"intake_proposed": true}));
+    app.save_config(&config)?;
+
+    let group = mcp(
+        &mut app,
+        "task_create",
+        json!({"title": "Group", "acceptance_criteria": ["children close"], "group": true}),
+    )?;
+    let key = group["key"].as_str().unwrap_or_default().to_owned();
+    assert_eq!(status(&mut app, &key)?, "backlog");
+    assert_eq!(get(&mut app, &key)?["metadata"]["group"], json!(true));
+
+    // `ready` does not apply to a group: it is still created, in backlog, with the reason.
+    let ready = mcp(
+        &mut app,
+        "task_create",
+        json!({"title": "Ready group", "acceptance_criteria": ["x"], "group": true, "ready": true}),
+    )?;
+    let ready_key = ready["key"].as_str().unwrap_or_default().to_owned();
+    assert_eq!(status(&mut app, &ready_key)?, "backlog");
+
+    let child = mcp(
+        &mut app,
+        "task_create",
+        json!({"title": "Child", "acceptance_criteria": ["works"], "parent": key}),
+    )?;
+    let child_key = child["key"].as_str().unwrap_or_default().to_owned();
+    assert_eq!(
+        get(&mut app, &child_key)?["parent_id"].as_str(),
+        Some(group["id"].as_str().unwrap_or_default())
+    );
+    Ok(())
+}

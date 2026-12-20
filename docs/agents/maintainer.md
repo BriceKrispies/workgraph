@@ -198,6 +198,9 @@ With the lock held:
    bun install --cwd $W/web && bun run --cwd $W/web build    # the server embeds web/dist
    cargo build --manifest-path $W/Cargo.toml --release -p wg-cli
    ```
+   Before the cargo build, `$W/web/dist/index.html` must exist. If it does not, the web build failed:
+   stop. `crates/wg-server/build.rs` makes cargo re-embed `web/dist` whenever it changes, so an
+   incremental target picks up the new UI without a clean build.
 2. **If the change adds a database migration**, back up the database with the *old* binary first:
    `workgraph backup`. Note the archive path.
 3. **Replace the binaries in place**, in `C:/Users/owner/.local/bin`. The MCP registration and the
@@ -227,6 +230,11 @@ With the lock held:
    must answer the new version:
    ```sh
    curl -s http://127.0.0.1:8765/api/v1/health
+   ```
+   The root page must serve the built UI, not the placeholder. If it does not, stop, roll back as in
+   check 4, and report:
+   ```sh
+   curl -s http://127.0.0.1:8765/ | grep -q 'name="workgraph-token"' && ! curl -s http://127.0.0.1:8765/ | grep -q 'has not been built'
    ```
    Record the process list (`Get-CimInstance Win32_Process -Filter "Name='workgraph.exe'"`) in the
    report. A `workgraph.exe mcp` process here is a leftover from a session started before the HTTP
